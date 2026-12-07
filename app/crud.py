@@ -1,4 +1,5 @@
-"""Auxiliares comuns das rotas CRUD: paginação (page/page_size), 404 e commit com 409."""
+"""Auxiliares comuns das rotas CRUD: paginação (page/page_size), 404/409/422, commit com 409
+e validação do técnico responsável."""
 
 from collections.abc import Callable
 
@@ -6,6 +7,8 @@ from fastapi import HTTPException, Query, status
 from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from app.models import PerfilNome, Usuario
 
 NAO_ENCONTRADO = "Recurso não encontrado."
 DUPLICADO = "Já existe um registro com este valor."
@@ -52,3 +55,21 @@ def commit_ou_conflito(db: Session) -> bool:
     except IntegrityError:
         db.rollback()
         return False
+
+
+def http_422(campo: str, msg: str) -> HTTPException:
+    """422 no mesmo formato da validação do FastAPI (ValidationErrorBody do OpenAPI)."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=[{"loc": ["body", campo], "msg": msg, "type": "value_error"}],
+    )
+
+
+def validar_tecnico(db: Session, usuario_id: int, campo: str) -> Usuario:
+    """Responsável por SS/PMP: usuário existente (404), ativo e com perfil Técnico (422)."""
+    usuario = db.get(Usuario, usuario_id)
+    if usuario is None:
+        raise http_404("Técnico não encontrado.")
+    if not usuario.ativo or usuario.perfil.nome_perfil != PerfilNome.TECNICO.value:
+        raise http_422(campo, "O responsável deve ser um usuário ativo com perfil Técnico.")
+    return usuario

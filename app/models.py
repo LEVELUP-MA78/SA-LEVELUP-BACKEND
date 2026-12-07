@@ -1,19 +1,21 @@
 """Modelos ORM: espelham o script SQL MySQL do grupo (fonte de verdade, docs/schema-mysql.sql)."""
 
 import enum
-from datetime import datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from sqlalchemy import (
     TIMESTAMP,
     BigInteger,
     Boolean,
+    Date,
     Enum,
     ForeignKey,
     Integer,
     Numeric,
     String,
     Text,
+    Time,
     func,
     true,
 )
@@ -138,4 +140,102 @@ class LeituraTelemetria(Base):
     vazao: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     registrado_em: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, nullable=True, server_default=func.current_timestamp()
+    )
+
+
+# ---------------------------------------------------------------------------
+# Manutenção (T04-S2-B): solicitações (SS), ordens de serviço (OS) e plano preventivo (PMP)
+# ---------------------------------------------------------------------------
+PRIORIDADES = ("Baixa", "Média", "Alta", "Crítica")  # RN-019
+TIPOS_MANUTENCAO_SS = ("Corretiva", "Preventiva", "Preditiva")
+TIPOS_MANUTENCAO_OS = ("Corretiva", "Preventiva", "Preditiva", "Melhoria")
+STATUS_SS = ("Aberta", "Em Análise", "Aguardando Peças", "Em Execução", "Aguardando Validação", "Concluída")
+FREQUENCIAS = ("Semanal", "Quinzenal", "Mensal", "Semestral", "Anual")
+STATUS_PMP = ("Agendada", "Em Execução", "Concluída", "Atrasada")
+
+
+class SolicitacaoServico(Base):
+    __tablename__ = "solicitacoes_servico"
+
+    id_ss: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    reservatorio_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("reservatorios.id_reservatorio", ondelete="CASCADE"), nullable=False
+    )
+    solicitante_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("usuarios.id_usuario", ondelete="CASCADE"), nullable=False
+    )
+    tecnico_responsavel_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("usuarios.id_usuario", ondelete="SET NULL"), nullable=True
+    )
+    aprovador_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("usuarios.id_usuario", ondelete="SET NULL"), nullable=True
+    )
+    descricao_problema: Mapped[str] = mapped_column(Text, nullable=False)
+    prioridade: Mapped[str | None] = mapped_column(
+        Enum(*PRIORIDADES, name="prioridade_ss"), nullable=True, server_default="Média"
+    )
+    tipo_manutencao: Mapped[str | None] = mapped_column(
+        Enum(*TIPOS_MANUTENCAO_SS, name="tipo_manutencao_ss"), nullable=True, server_default="Corretiva"
+    )
+    status: Mapped[str | None] = mapped_column(
+        Enum(*STATUS_SS, name="status_ss"), nullable=True, server_default="Aberta"
+    )
+    criado_em: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP, nullable=True, server_default=func.current_timestamp()
+    )
+    # ON UPDATE CURRENT_TIMESTAMP no MySQL; o onupdate do ORM reproduz no SQLite dos testes.
+    atualizado_em: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP,
+        nullable=True,
+        server_default=func.current_timestamp(),
+        onupdate=func.current_timestamp(),
+    )
+
+
+class OrdemServico(Base):
+    __tablename__ = "ordens_servico"
+
+    id_os: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    solicitacao_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("solicitacoes_servico.id_ss", ondelete="CASCADE"), nullable=False
+    )
+    reservatorio_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("reservatorios.id_reservatorio", ondelete="CASCADE"), nullable=False
+    )
+    tecnico_executor_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("usuarios.id_usuario", ondelete="RESTRICT"), nullable=False
+    )
+    tipo_manutencao: Mapped[str] = mapped_column(
+        Enum(*TIPOS_MANUTENCAO_OS, name="tipo_manutencao_os"), nullable=False
+    )
+    descricao_execucao: Mapped[str] = mapped_column(Text, nullable=False)
+    # Só texto: a baixa de estoque (almoxarifado_pecas) é da T05-S2-B (Egon).
+    pecas_utilizadas: Mapped[str | None] = mapped_column(Text, nullable=True)
+    data_execucao: Mapped[date] = mapped_column(Date, nullable=False)
+    hora_inicio: Mapped[time] = mapped_column(Time, nullable=False)
+    hora_fim: Mapped[time] = mapped_column(Time, nullable=False)
+    criado_em: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP, nullable=True, server_default=func.current_timestamp()
+    )
+
+
+class PlanoManutencaoPreventiva(Base):
+    """RF05. O status 'Atrasada' é CALCULADO na leitura (não é gravado pela API)."""
+
+    __tablename__ = "plano_manutencao_preventiva"
+
+    id_pmp: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    reservatorio_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("reservatorios.id_reservatorio", ondelete="CASCADE"), nullable=False
+    )
+    tecnico_responsavel_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("usuarios.id_usuario", ondelete="SET NULL"), nullable=True
+    )
+    codigo_pmp: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    titulo_atividade: Mapped[str] = mapped_column(String(100), nullable=False)
+    descricao_atividade: Mapped[str | None] = mapped_column(Text, nullable=True)
+    frequencia: Mapped[str] = mapped_column(Enum(*FREQUENCIAS, name="frequencia_pmp"), nullable=False)
+    data_proxima_execucao: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str | None] = mapped_column(
+        Enum(*STATUS_PMP, name="status_pmp"), nullable=True, server_default="Agendada"
     )
