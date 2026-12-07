@@ -1,0 +1,1233 @@
+openapi: 3.0.3
+info:
+  title: THAF - API de Manutenção (contrato inicial PROPOSTO)
+  version: 0.1.0-proposta
+  description: |
+    Contrato INICIAL e PROPOSTO da tarefa T04-S1-A. Ainda não existe implementação.
+    Inventário de origem: docs/T04-S1-A-inventario.md.
+
+    - DADOS SIMULADOS: toda telemetria vem de um CLP simulado (CODESYS). Nenhum valor
+      desta API pode ser apresentado como medição real de equipamento.
+    - SEM COMANDOS FÍSICOS: esta API não envia comando, escrita ou setpoint a CLP,
+      OPC UA ou qualquer equipamento. Ela só recebe telemetria (ingestão) e expõe
+      leituras e cadastros. Não existe e não deve existir endpoint de atuação.
+    - FastAPI e OPC UA são sugestões ainda não verificadas. Este arquivo é agnóstico
+      de framework.
+    - Dono de cada operação: extensão `x-owner` (Tomelin = T04, Egon = T05). A divisão
+      ainda precisa ser confirmada com o Egon.
+    - Os valores de enum de cadastro espelham os enums existentes no PostgreSQL do
+      sa-thaf (script_bd.sql). Trocar esses valores por códigos é ponto em aberto.
+    - Datas e horas em ISO 8601. Timestamps em UTC.
+    - RBAC: 403 quando o perfil autenticado não tem permissão. A matriz
+      perfil x endpoint é ponto em aberto (inventário P3).
+    - Exclusão/inativação (DELETE) não faz parte deste contrato inicial
+      (inventário P6).
+servers:
+  - url: http://localhost:8000
+    description: Desenvolvimento local (PROPOSTA)
+tags:
+  - name: health
+    description: "Dono: Tomelin (T04)"
+  - name: auth
+    description: "Dono: Tomelin (T04). RBAC e login."
+  - name: users
+    description: "Dono: Tomelin (T04). RF06-RF09. Tabela usuarios."
+  - name: assets
+    description: "Dono: Tomelin (T04). RF01. Tabela maquinas."
+  - name: work-orders
+    description: "Dono: Tomelin (T04). RF02/RF13. Tabela ordens_servico (ver inventário P9)."
+  - name: maintenance-plans
+    description: "Dono: Tomelin (T04). RF05. Tabela calendario_preventivo."
+  - name: inventory
+    description: "Dono: EGON (T05). RF04. Tabela itens_almoxarifado."
+  - name: telemetry
+    description: "Dono: EGON (T05). Ingestão e consulta de telemetria SIMULADA. Sem comandos físicos."
+  - name: events
+    description: "Dono: EGON (T05). Eventos derivados da telemetria SIMULADA."
+  - name: reports
+    description: "Dono: EGON (T05). Consultas de BI (somente leitura)."
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [health]
+      x-owner: Tomelin (T04)
+      summary: Verifica se a API está no ar
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: API no ar
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /auth/login:
+    post:
+      tags: [auth]
+      x-owner: Tomelin (T04)
+      summary: Autentica um usuário e devolve um token de acesso (JWT)
+      description: |
+        PROPOSTA: senha verificada com bcrypt. Os hashes SHA-256 legados do
+        sa-thaf precisam de migração (inventário P4). Não informa se o erro foi
+        no email ou na senha.
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Autenticado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /users:
+    get:
+      tags: [users]
+      x-owner: Tomelin (T04)
+      summary: Lista usuários ativos (RF08)
+      operationId: listUsers
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: profile_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: class_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: q
+          in: query
+          description: Busca por nome ou email
+          schema: { type: string }
+      responses:
+        "200":
+          description: Página de usuários
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [users]
+      x-owner: Tomelin (T04)
+      summary: Cadastra usuário (RF06)
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserCreate"
+      responses:
+        "201":
+          description: Criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [users]
+      x-owner: Tomelin (T04)
+      summary: Busca usuário por id
+      operationId: getUser
+      responses:
+        "200":
+          description: Usuário
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [users]
+      x-owner: Tomelin (T04)
+      summary: Atualiza usuário, inclusive senha e perfil (RF09)
+      operationId: updateUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdate"
+      responses:
+        "200":
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /assets:
+    get:
+      tags: [assets]
+      x-owner: Tomelin (T04)
+      summary: Lista ativos (máquinas) ativos (RF01)
+      operationId: listAssets
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: sector_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/AssetStatus" }
+        - name: tag
+          in: query
+          schema: { type: string, maxLength: 20 }
+      responses:
+        "200":
+          description: Página de ativos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssetPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [assets]
+      x-owner: Tomelin (T04)
+      summary: Cadastra ativo (RF01)
+      operationId: createAsset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssetCreate"
+      responses:
+        "201":
+          description: Criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asset"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /assets/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [assets]
+      x-owner: Tomelin (T04)
+      summary: Busca ativo por id
+      operationId: getAsset
+      responses:
+        "200":
+          description: Ativo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asset"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [assets]
+      x-owner: Tomelin (T04)
+      summary: Atualiza ativo (RF01)
+      operationId: updateAsset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssetUpdate"
+      responses:
+        "200":
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asset"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /work-orders:
+    get:
+      tags: [work-orders]
+      x-owner: Tomelin (T04)
+      summary: Lista ordens de serviço (RF02)
+      operationId: listWorkOrders
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: asset_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: from
+          in: query
+          description: data_execucao >= from
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: data_execucao <= to
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Página de OS
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrderPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [work-orders]
+      x-owner: Tomelin (T04)
+      summary: Registra ordem de serviço (RF02)
+      operationId: createWorkOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkOrderCreate"
+      responses:
+        "201":
+          description: Criada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrder"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /work-orders/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [work-orders]
+      x-owner: Tomelin (T04)
+      summary: Busca OS por id
+      operationId: getWorkOrder
+      responses:
+        "200":
+          description: OS
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrder"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [work-orders]
+      x-owner: Tomelin (T04)
+      summary: Atualiza OS (RF02). O fluxo de validação (RF13) é ponto em aberto (P9).
+      description: |
+        Como no sa-thaf, service_request_id e asset_id não são alteráveis.
+      operationId: updateWorkOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkOrderUpdate"
+      responses:
+        "200":
+          description: Atualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrder"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /maintenance-plans:
+    get:
+      tags: [maintenance-plans]
+      x-owner: Tomelin (T04)
+      summary: Lista planos/calendário de preventiva (RF05)
+      operationId: listMaintenancePlans
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: asset_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/MaintenancePlanStatus" }
+        - name: due_before
+          in: query
+          description: next_execution_date <= due_before
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Página de planos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenancePlanPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [maintenance-plans]
+      x-owner: Tomelin (T04)
+      summary: Cria plano de preventiva (RF05)
+      operationId: createMaintenancePlan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MaintenancePlanCreate"
+      responses:
+        "201":
+          description: Criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenancePlan"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /maintenance-plans/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [maintenance-plans]
+      x-owner: Tomelin (T04)
+      summary: Busca plano por id
+      operationId: getMaintenancePlan
+      responses:
+        "200":
+          description: Plano
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenancePlan"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [maintenance-plans]
+      x-owner: Tomelin (T04)
+      summary: Atualiza plano de preventiva (RF05)
+      operationId: updateMaintenancePlan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MaintenancePlanUpdate"
+      responses:
+        "200":
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenancePlan"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /inventory:
+    get:
+      tags: [inventory]
+      x-owner: EGON (T05)
+      summary: Lista itens de estoque/almoxarifado (RF04)
+      operationId: listInventoryItems
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: below_minimum
+          in: query
+          description: true = só itens com quantity < min_stock (equivale a listar_abaixo_do_minimo do sa-thaf)
+          schema: { type: boolean }
+        - name: q
+          in: query
+          description: Busca por nome
+          schema: { type: string }
+      responses:
+        "200":
+          description: Página de itens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryItemPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [inventory]
+      x-owner: EGON (T05)
+      summary: Cadastra item de estoque (RF04)
+      operationId: createInventoryItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InventoryItemCreate"
+      responses:
+        "201":
+          description: Criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryItem"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /inventory/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [inventory]
+      x-owner: EGON (T05)
+      summary: Busca item de estoque por id
+      operationId: getInventoryItem
+      responses:
+        "200":
+          description: Item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryItem"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [inventory]
+      x-owner: EGON (T05)
+      summary: Atualiza item de estoque (RF04)
+      description: Movimentação (entradas/saídas) é lacuna do RF04, fora deste contrato (inventário P10).
+      operationId: updateInventoryItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InventoryItemUpdate"
+      responses:
+        "200":
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryItem"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /telemetry/batch:
+    post:
+      tags: [telemetry]
+      x-owner: EGON (T05)
+      summary: Ingestão em lote de telemetria SIMULADA (coletor -> API)
+      description: |
+        Usado pelo coletor Python. SEM COMANDOS FÍSICOS: só recebe dados.
+        - Idempotente por event_id: reenvio de um event_id já gravado conta como
+          duplicate e não grava de novo.
+        - Validação por item: os itens válidos são gravados e os inválidos voltam em
+          `rejected` (status 200). 422 só quando o corpo inteiro é inválido.
+        - Nesta fase só aceita source = SIMULATED.
+        - Tag desconhecida (não existe em maquinas.tag_maquina): o item é rejeitado
+          (PROPOSTA, combinar com o Egon).
+        - maxItems = 500 é limite PROPOSTO da API, não limite industrial.
+      operationId: ingestTelemetryBatch
+      security:
+        - bearerAuth: []
+        - ingestToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TelemetryBatch"
+            example:
+              items:
+                - schema_version: 1
+                  event_id: sim-001-000001
+                  tag: MOTOR-001
+                  timestamp: "2026-12-07T18:00:00Z"
+                  state: RUNNING
+                  temperature_c: 42.5
+                  vibration_mm_s: 2.1
+                  rpm: 1450
+                  cycles: 15
+                  alarm_code: null
+                  quality: GOOD
+                  source: SIMULATED
+      responses:
+        "200":
+          description: Lote processado (pode conter itens rejeitados)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelemetryBatchResult"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /telemetry:
+    get:
+      tags: [telemetry]
+      x-owner: EGON (T05)
+      summary: Consulta leituras de telemetria SIMULADA
+      operationId: listTelemetry
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: tag
+          in: query
+          schema: { type: string, maxLength: 20 }
+        - name: from
+          in: query
+          description: timestamp >= from (UTC)
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: timestamp < to (UTC)
+          schema: { type: string, format: date-time }
+        - name: state
+          in: query
+          schema: { $ref: "#/components/schemas/MachineState" }
+      responses:
+        "200":
+          description: Página de leituras (ordenadas por timestamp desc)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelemetryPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /events:
+    get:
+      tags: [events]
+      x-owner: EGON (T05)
+      summary: Consulta eventos derivados da telemetria SIMULADA (mudança de estado, alarme)
+      description: Regra de geração de eventos a definir pelo Egon. Somente leitura.
+      operationId: listEvents
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: tag
+          in: query
+          schema: { type: string, maxLength: 20 }
+        - name: type
+          in: query
+          schema: { $ref: "#/components/schemas/EventType" }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Página de eventos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /reports/summary:
+    get:
+      tags: [reports]
+      x-owner: EGON (T05)
+      summary: Resumo para painel/BI (somente leitura)
+      description: |
+        Indicadores agregados. O Power BI deve ler views somente leitura no banco.
+        Este endpoint serve ao frontend. Todos os dados são SIMULADOS (data_source).
+      operationId: getReportSummary
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Resumo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportSummary"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token obtido em POST /auth/login. O token carrega o perfil (RBAC).
+    ingestToken:
+      type: apiKey
+      in: header
+      name: X-Ingest-Token
+      description: |
+        PROPOSTA / ponto em aberto: credencial do coletor (conta de serviço) só para
+        POST /telemetry/batch. Alternativa: JWT de usuário de serviço.
+        Nunca versionar o valor no repositório.
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    Page:
+      name: page
+      in: query
+      description: Página (começa em 1)
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      description: Itens por página
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    Unauthorized:
+      description: Não autenticado (token ausente, inválido ou expirado) ou credenciais inválidas
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "Não autenticado." }
+    Forbidden:
+      description: Autenticado, mas o perfil não tem permissão
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "Perfil sem permissão para esta operação." }
+    NotFound:
+      description: Recurso (ou referência) não encontrado entre os ativos
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "Recurso não encontrado." }
+    Conflict:
+      description: Violação de unicidade (ex. email ou tag já cadastrados)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "Já existe um registro com este valor." }
+    ValidationError:
+      description: Corpo ou parâmetros inválidos
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ValidationErrorBody" }
+
+  schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string }
+    ValidationErrorBody:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            required: [loc, msg]
+            properties:
+              loc:
+                type: array
+                items:
+                  oneOf:
+                    - type: string
+                    - type: integer
+              msg: { type: string }
+              type: { type: string }
+    PageMeta:
+      type: object
+      required: [page, page_size, total]
+      properties:
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok] }
+        version: { type: string, example: 0.1.0 }
+
+    # ---------- auth ----------
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 100 }
+        password: { type: string, format: password, minLength: 6 }
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in, user]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [bearer] }
+        expires_in: { type: integer, description: Segundos }
+        user: { $ref: "#/components/schemas/User" }
+
+    # ---------- users (tabela usuarios) ----------
+    ProfileName:
+      type: string
+      description: Espelha o CHECK de perfis no banco. Lista final é ponto em aberto (P3).
+      enum: [coordenador, gestor, professor, aluno]
+    User:
+      type: object
+      required: [id, name, email, profile_id, created_at]
+      properties:
+        id: { type: integer, description: usuarios.id_usuario }
+        name: { type: string, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 100 }
+        profile_id: { type: integer }
+        profile_name: { $ref: "#/components/schemas/ProfileName" }
+        class_id: { type: integer, nullable: true, description: usuarios.turma_id }
+        created_at: { type: string, format: date-time }
+    UserCreate:
+      type: object
+      required: [name, email, password, profile_id]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 3, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 100 }
+        password: { type: string, format: password, minLength: 6, writeOnly: true }
+        profile_id: { type: integer, minimum: 1 }
+        class_id: { type: integer, minimum: 1, nullable: true }
+    UserUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 3, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 100 }
+        password: { type: string, format: password, minLength: 6, writeOnly: true }
+        profile_id: { type: integer, minimum: 1 }
+        class_id: { type: integer, minimum: 1, nullable: true }
+    UserPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/User" }
+
+    # ---------- assets (tabela maquinas) ----------
+    AssetStatus:
+      type: string
+      description: Espelha status_maquina_enum.
+      enum: [Operando, Manutenção, Parado, Crítico]
+    Asset:
+      type: object
+      required: [id, sector_id, tag, name, status]
+      properties:
+        id: { type: integer, description: maquinas.id_maquina }
+        sector_id: { type: integer, description: maquinas.setor_id }
+        tag: { type: string, maxLength: 20, description: "Única, em maiúsculas. Liga a telemetria ao ativo." }
+        name: { type: string, maxLength: 100 }
+        status: { $ref: "#/components/schemas/AssetStatus" }
+        last_maintenance_at:
+          type: string
+          format: date-time
+          description: maquinas.ultima_manutencao. Hoje é tocado por qualquer UPDATE (trigger), ver inventário 1.1.
+    AssetCreate:
+      type: object
+      required: [sector_id, tag, name]
+      additionalProperties: false
+      properties:
+        sector_id: { type: integer, minimum: 1 }
+        tag: { type: string, minLength: 1, maxLength: 20 }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        status: { $ref: "#/components/schemas/AssetStatus" }
+    AssetUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        sector_id: { type: integer, minimum: 1 }
+        tag: { type: string, minLength: 1, maxLength: 20 }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        status: { $ref: "#/components/schemas/AssetStatus" }
+    AssetPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/Asset" }
+
+    # ---------- work orders (tabela ordens_servico) ----------
+    MaintenanceType:
+      type: string
+      description: Espelha tipo_manutencao_os_enum.
+      enum: [Corretiva, Preventiva, Preditiva, Melhoria]
+    Criticality:
+      type: string
+      description: Espelha criticidade_os_enum.
+      enum: [Baixa, Média, Alta, Crítica]
+    WorkOrder:
+      type: object
+      required: [id, service_request_id, asset_id, maintenance_type, criticality, execution_description, execution_date, start_time, end_time, people_count]
+      properties:
+        id: { type: integer, description: ordens_servico.id_os }
+        service_request_id: { type: integer, description: ordens_servico.solicitacao_id }
+        asset_id: { type: integer, description: ordens_servico.maquina_id }
+        class_id: { type: integer, nullable: true }
+        maintenance_type: { $ref: "#/components/schemas/MaintenanceType" }
+        criticality: { $ref: "#/components/schemas/Criticality" }
+        execution_description: { type: string }
+        parts_used: { type: string, nullable: true }
+        execution_date: { type: string, format: date }
+        start_time: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", example: "08:00" }
+        end_time: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", example: "10:30" }
+        people_count: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
+    WorkOrderCreate:
+      type: object
+      description: Regra herdada do sa-thaf, end_time > start_time (validada no servidor, 422).
+      required: [service_request_id, asset_id, maintenance_type, criticality, execution_description, execution_date, start_time, end_time]
+      additionalProperties: false
+      properties:
+        service_request_id: { type: integer, minimum: 1 }
+        asset_id: { type: integer, minimum: 1 }
+        class_id: { type: integer, minimum: 1, nullable: true }
+        maintenance_type: { $ref: "#/components/schemas/MaintenanceType" }
+        criticality: { $ref: "#/components/schemas/Criticality" }
+        execution_description: { type: string, minLength: 1 }
+        parts_used: { type: string, nullable: true }
+        execution_date: { type: string, format: date }
+        start_time: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+        end_time: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+        people_count: { type: integer, minimum: 1, default: 1 }
+    WorkOrderUpdate:
+      type: object
+      description: service_request_id e asset_id não são alteráveis (igual ao sa-thaf).
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        class_id: { type: integer, minimum: 1, nullable: true }
+        maintenance_type: { $ref: "#/components/schemas/MaintenanceType" }
+        criticality: { $ref: "#/components/schemas/Criticality" }
+        execution_description: { type: string, minLength: 1 }
+        parts_used: { type: string, nullable: true }
+        execution_date: { type: string, format: date }
+        start_time: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+        end_time: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+        people_count: { type: integer, minimum: 1 }
+    WorkOrderPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/WorkOrder" }
+
+    # ---------- maintenance plans (tabela calendario_preventivo) ----------
+    Frequency:
+      type: string
+      description: Espelha frequencia_cal_enum.
+      enum: [Diária, Semanal, Quinzenal, Mensal, Semestral, Anual]
+    MaintenancePlanStatus:
+      type: string
+      description: Espelha status_cal_enum.
+      enum: [Agendada, Em Execução, Concluída, Atrasada, Cancelada]
+    MaintenancePlan:
+      type: object
+      required: [id, asset_id, title, frequency, next_execution_date, status]
+      properties:
+        id: { type: integer, description: calendario_preventivo.id_calendario }
+        asset_id: { type: integer }
+        class_id: { type: integer, nullable: true }
+        responsible_id: { type: integer, nullable: true, description: usuarios.id_usuario }
+        title: { type: string, maxLength: 100 }
+        description: { type: string, nullable: true }
+        frequency: { $ref: "#/components/schemas/Frequency" }
+        next_execution_date: { type: string, format: date }
+        status: { $ref: "#/components/schemas/MaintenancePlanStatus" }
+        created_at: { type: string, format: date-time }
+    MaintenancePlanCreate:
+      type: object
+      required: [asset_id, title, frequency, next_execution_date]
+      additionalProperties: false
+      properties:
+        asset_id: { type: integer, minimum: 1 }
+        class_id: { type: integer, minimum: 1, nullable: true }
+        responsible_id: { type: integer, minimum: 1, nullable: true }
+        title: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, nullable: true }
+        frequency: { $ref: "#/components/schemas/Frequency" }
+        next_execution_date: { type: string, format: date }
+        status: { $ref: "#/components/schemas/MaintenancePlanStatus" }
+    MaintenancePlanUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        asset_id: { type: integer, minimum: 1 }
+        class_id: { type: integer, minimum: 1, nullable: true }
+        responsible_id: { type: integer, minimum: 1, nullable: true }
+        title: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, nullable: true }
+        frequency: { $ref: "#/components/schemas/Frequency" }
+        next_execution_date: { type: string, format: date }
+        status: { $ref: "#/components/schemas/MaintenancePlanStatus" }
+    MaintenancePlanPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/MaintenancePlan" }
+
+    # ---------- inventory (tabela itens_almoxarifado) — EGON ----------
+    Unit:
+      type: string
+      description: Espelha UNIDADES_MEDIDA_PADRAO do sa-thaf (validação de aplicação, não enum no banco).
+      enum: [UN, PC, KG, L, M, CX]
+    InventoryItem:
+      type: object
+      required: [id, name, quantity, min_stock, unit, below_minimum]
+      properties:
+        id: { type: integer, description: itens_almoxarifado.id_ferramenta }
+        name: { type: string, maxLength: 100 }
+        dimension: { type: string, maxLength: 50, nullable: true }
+        quantity: { type: integer, minimum: 0 }
+        min_stock: { type: integer, minimum: 0 }
+        unit: { $ref: "#/components/schemas/Unit" }
+        drawer_location: { type: string, maxLength: 50, nullable: true }
+        below_minimum: { type: boolean, readOnly: true, description: quantity < min_stock }
+    InventoryItemCreate:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        dimension: { type: string, maxLength: 50, nullable: true }
+        quantity: { type: integer, minimum: 0, default: 0 }
+        min_stock: { type: integer, minimum: 0, default: 1 }
+        unit: { $ref: "#/components/schemas/Unit" }
+        drawer_location: { type: string, maxLength: 50, nullable: true }
+    InventoryItemUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        dimension: { type: string, maxLength: 50, nullable: true }
+        quantity: { type: integer, minimum: 0 }
+        min_stock: { type: integer, minimum: 0 }
+        unit: { $ref: "#/components/schemas/Unit" }
+        drawer_location: { type: string, maxLength: 50, nullable: true }
+    InventoryItemPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/InventoryItem" }
+
+    # ---------- telemetry — EGON ----------
+    MachineState:
+      type: string
+      enum: [RUNNING, STOPPED, FAULT, MAINTENANCE, UNKNOWN]
+    DataSource:
+      type: string
+      description: Nesta fase só SIMULATED é aceito. Nada pode ser apresentado como medição real.
+      enum: [SIMULATED]
+    TelemetryReading:
+      type: object
+      description: |
+        Contrato de telemetria PROPOSTO, versão 1. Os valores do exemplo NÃO são
+        limites industriais. As faixas de validação ficam a definir com o Egon.
+      required: [schema_version, event_id, tag, timestamp, state, quality, source]
+      additionalProperties: false
+      properties:
+        schema_version: { type: integer, enum: [1] }
+        event_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Único por leitura. Chave de idempotência.
+          example: sim-001-000001
+        tag: { type: string, minLength: 1, maxLength: 20, example: MOTOR-001, description: Deve existir em maquinas.tag_maquina }
+        timestamp: { type: string, format: date-time, description: UTC (sufixo Z), example: "2026-12-07T18:00:00Z" }
+        state: { $ref: "#/components/schemas/MachineState" }
+        temperature_c: { type: number, nullable: true, example: 42.5 }
+        vibration_mm_s: { type: number, minimum: 0, nullable: true, example: 2.1 }
+        rpm: { type: number, minimum: 0, nullable: true, example: 1450 }
+        cycles: { type: integer, minimum: 0, nullable: true, example: 15 }
+        alarm_code: { type: string, maxLength: 32, nullable: true, example: null }
+        quality:
+          type: string
+          description: GOOD vem do exemplo. UNCERTAIN e BAD são PROPOSTA (ponto em aberto).
+          enum: [GOOD, UNCERTAIN, BAD]
+        source: { $ref: "#/components/schemas/DataSource" }
+      example:
+        schema_version: 1
+        event_id: sim-001-000001
+        tag: MOTOR-001
+        timestamp: "2026-12-07T18:00:00Z"
+        state: RUNNING
+        temperature_c: 42.5
+        vibration_mm_s: 2.1
+        rpm: 1450
+        cycles: 15
+        alarm_code: null
+        quality: GOOD
+        source: SIMULATED
+    TelemetryBatch:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: { $ref: "#/components/schemas/TelemetryReading" }
+    TelemetryBatchResult:
+      type: object
+      required: [received, accepted, duplicates, rejected]
+      properties:
+        received: { type: integer, minimum: 0 }
+        accepted: { type: integer, minimum: 0 }
+        duplicates: { type: integer, minimum: 0, description: event_id já gravado (não regravado) }
+        rejected:
+          type: array
+          items:
+            type: object
+            required: [index, reason]
+            properties:
+              index: { type: integer, minimum: 0, description: "Posição do item em items[]" }
+              event_id: { type: string, nullable: true }
+              reason: { type: string, example: "tag desconhecida" }
+    TelemetryRecord:
+      allOf:
+        - $ref: "#/components/schemas/TelemetryReading"
+        - type: object
+          required: [received_at]
+          properties:
+            asset_id: { type: integer, nullable: true }
+            received_at: { type: string, format: date-time, description: Momento da gravação pela API (UTC) }
+    TelemetryPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/TelemetryRecord" }
+
+    # ---------- events — EGON ----------
+    EventType:
+      type: string
+      description: PROPOSTA.
+      enum: [STATE_CHANGE, ALARM]
+    Event:
+      type: object
+      required: [id, tag, timestamp, type, source]
+      properties:
+        id: { type: integer }
+        tag: { type: string, maxLength: 20 }
+        asset_id: { type: integer, nullable: true }
+        timestamp: { type: string, format: date-time }
+        type: { $ref: "#/components/schemas/EventType" }
+        from_state:
+          allOf: [{ $ref: "#/components/schemas/MachineState" }]
+          nullable: true
+        to_state:
+          allOf: [{ $ref: "#/components/schemas/MachineState" }]
+          nullable: true
+        alarm_code: { type: string, nullable: true }
+        telemetry_event_id: { type: string, nullable: true, description: event_id da leitura que originou o evento }
+        source: { $ref: "#/components/schemas/DataSource" }
+    EventPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/Event" }
+
+    # ---------- reports — EGON ----------
+    ReportSummary:
+      type: object
+      description: Indicadores PROPOSTOS. A lista final fica a definir com o Egon e o time de BI.
+      required: [generated_at, data_source]
+      properties:
+        generated_at: { type: string, format: date-time }
+        data_source: { $ref: "#/components/schemas/DataSource" }
+        assets_by_status:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
+          example: { Operando: 3, Parado: 1 }
+        work_orders_in_period: { type: integer, minimum: 0 }
+        maintenance_plans_overdue: { type: integer, minimum: 0 }
+        inventory_items_below_minimum: { type: integer, minimum: 0 }
+        telemetry_readings_in_period: { type: integer, minimum: 0 }
+        alarm_events_in_period: { type: integer, minimum: 0 }
