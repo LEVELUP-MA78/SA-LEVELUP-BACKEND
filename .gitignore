@@ -1,0 +1,19 @@
+# Segredos: nunca versionar (o .env.example é o único versionado)
+.env
+.env.*
+!.env.example
+# Certificados (ex.: CA do Aiven) ficam fora do repositório
+*.pem
+
+# Ambientes virtuais
+venv/
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Bancos SQLite locais de teste
+*.db
+*.sqlite3

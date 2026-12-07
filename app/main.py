@@ -1,0 +1,16 @@
+"""Aplicação FastAPI: registra os routers. Sem endpoints de comando físico."""
+
+from fastapi import FastAPI
+
+from app import __version__
+from app.routers import auth, exemplo, health
+
+app = FastAPI(
+    title="THAF - API de Manutenção",
+    version=__version__,
+    description="Dados SIMULADOS (CLP simulado no CODESYS). A API não envia comandos físicos.",
+)
+
+app.include_router(health.router)
+app.include_router(auth.router)
+app.include_router(exemplo.router)
