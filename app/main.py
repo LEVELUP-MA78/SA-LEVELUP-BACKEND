@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 
 from app import __version__
-from app.routers import auth, exemplo, health
+from app.routers import auth, exemplo, health, reservatorios, setores, tecnicos, usuarios
 
 app = FastAPI(
     title="THAF - API de Manutenção",
@@ -14,3 +14,7 @@ app = FastAPI(
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(exemplo.router)
+app.include_router(usuarios.router)
+app.include_router(tecnicos.router)
+app.include_router(setores.router)
+app.include_router(reservatorios.router)
