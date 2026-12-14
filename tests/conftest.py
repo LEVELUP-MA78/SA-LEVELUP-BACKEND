@@ -9,7 +9,7 @@ import secrets
 # uma chave JWT aleatória gerada só para esta execução de testes.
 os.environ.pop("DATABASE_URL", None)
 os.environ.pop("DB_SSL_CA", None)
-for _var in ("LOGIN_MAX_FALHAS", "LOGIN_JANELA_SEGUNDOS"):
+for _var in ("LOGIN_MAX_FALHAS", "LOGIN_JANELA_SEGUNDOS", "CORS_ORIGENS", "API_DOCS_HABILITADA"):
     os.environ.pop(_var, None)  # os testes usam os padrões do código
 os.environ["JWT_SECRET_KEY"] = secrets.token_urlsafe(32)
 os.environ["JWT_EXPIRE_MINUTES"] = "15"
