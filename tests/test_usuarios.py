@@ -160,7 +160,7 @@ def test_listar_usuarios_paginado(client, auth):
 
 
 # ---------------------------------------------------------------------------
-# Busca textual q (T04-S3-B, lacuna a5; prevista no contrato inicial: GET /users?q=)
+# Busca textual q (T04-S3-B, lacuna a5; prevista no contrato inicial: nome, e-mail ou matrícula)
 # ---------------------------------------------------------------------------
 def _matriculas(client, auth, **params) -> tuple[int, list[str]]:
     r = client.get("/usuarios", params=params, headers=auth("G001"))
@@ -175,13 +175,14 @@ def _matriculas(client, auth, **params) -> tuple[int, list[str]]:
         ("gerente", ["G001"]),  # e-mail
         ("GERENTE@TESTE", ["G001"]),  # sem diferenciar maiúsculas
         ("usuário t00", ["T001"]),  # nome
-        ("C001", ["C001"]),  # nome "Usuário C001"
+        ("C001", ["C001"]),  # matrícula (e nome "Usuário C001")
+        ("i00", ["I001"]),  # parte da matrícula, sem diferenciar maiúsculas
         ("teste.local", ["G001", "T001", "I001", "N001", "C001", "S001"]),
         ("nao-existe-ninguem", []),
     ],
 )
 @pytest.mark.essenciais
-def test_busca_q_por_nome_ou_email(client, auth, q, esperadas):
+def test_busca_q_por_nome_email_ou_matricula(client, auth, q, esperadas):
     assert _matriculas(client, auth, q=q, page_size=100) == (len(esperadas), esperadas)
 
 

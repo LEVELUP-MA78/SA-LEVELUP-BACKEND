@@ -86,7 +86,7 @@ def criar_usuario(
     "",
     response_model=Pagina[UsuarioOut],
     summary="Lista usuários",
-    description="Só Gerente. Paginado; filtros por ativo, perfil e busca textual q (nome ou e-mail).",
+    description="Só Gerente. Paginado; filtros por ativo, perfil e busca textual q (nome, e-mail ou matrícula).",
     responses=respostas(401, 403),
 )
 def listar_usuarios(
@@ -97,19 +97,20 @@ def listar_usuarios(
         None,
         min_length=1,
         max_length=100,
-        description="Busca por nome ou e-mail: contém o texto, sem diferenciar maiúsculas. % e _ valem como texto literal.",
+        description="Busca por nome, e-mail ou matrícula: contém o texto, sem diferenciar maiúsculas. % e _ valem como texto literal.",
     ),
     db: Session = Depends(get_db),
     _: Usuario = Depends(_so_gerente),
 ) -> dict:
     stmt = select(Usuario).order_by(Usuario.id_usuario)
     if q is not None:
-        # T04-S3-B (lacuna a5): LIKE parametrizado; autoescape faz % e _ do usuário serem
+        # T04-S3-B (lacuna a5, campos do contrato inicial 0.2.0): LIKE parametrizado; autoescape faz % e _ do usuário serem
         # literais (não viram curinga). O valor nunca entra no SQL como texto.
         stmt = stmt.where(
             or_(
                 Usuario.nome_usuario.icontains(q, autoescape=True),
                 Usuario.email_usuario.icontains(q, autoescape=True),
+                Usuario.matricula.icontains(q, autoescape=True),
             )
         )
     if ativo is True:

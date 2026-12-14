@@ -132,7 +132,7 @@ Uma linha JSON por evento no logger `thaf.auditoria`:
 | a2 | `JWT_EXPIRE_MINUTES` sem teto. | Definir um máximo (ex.: 60) junto com a decisão de refresh token (b7). | **Corrigido**: teto 60; acima disso a API não sobe. `tests/test_config_seguranca.py` |
 | a3 | Registro de reserva da auditoria usa o caminho HTTP como `alvo`. | Mapear rota → entidade se a tabela `logs_auditoria` exigir entidade normalizada. | **Corrigido**: `alvo` = entidade, `alvo_id` = id do caminho, caminho em `rota`. `tests/test_auditoria_cobertura.py` |
 | a4 | Rotas aceitam `observacao` na validação, mas não gravam (sem coluna). | Depois de b4, gravar e auditar. | **Aberto**: depende da coluna (b4), decisão da Tauani. |
-| a5 | Não há busca textual (`q`) como no contrato inicial em `/users`. | Se for pedida, implementar com `ilike` parametrizado e teste de injeção. | **Corrigido**: `GET /usuarios?q=` (nome ou e-mail, curingas literais). `tests/test_usuarios.py` |
+| a5 | Não há busca textual (`q`) como no contrato inicial em `/users`. | Se for pedida, implementar com `ilike` parametrizado e teste de injeção. | **Corrigido**: `GET /usuarios?q=` (nome, e-mail ou matrícula, curingas literais). `tests/test_usuarios.py` |
 | a6 | Cabeçalhos de segurança HTTP (`X-Content-Type-Options`, `Cache-Control: no-store` em respostas com token). | Middleware simples, sem dependência. | **Corrigido**: `app/cabecalhos_seguranca.py` em toda resposta (inclusive 413/500). `tests/test_cabecalhos_seguranca.py` |
 
 ### (b) Dependem de decisão do grupo (Juliana, Tauani, Matheus e demais)

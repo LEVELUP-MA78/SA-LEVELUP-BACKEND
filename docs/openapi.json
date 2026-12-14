@@ -258,7 +258,7 @@
           "usuarios"
         ],
         "summary": "Lista usuários",
-        "description": "Só Gerente. Paginado; filtros por ativo, perfil e busca textual q (nome ou e-mail).",
+        "description": "Só Gerente. Paginado; filtros por ativo, perfil e busca textual q (nome, e-mail ou matrícula).",
         "operationId": "listar_usuarios_usuarios_get",
         "security": [
           {
@@ -317,10 +317,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Busca por nome ou e-mail: contém o texto, sem diferenciar maiúsculas. % e _ valem como texto literal.",
+              "description": "Busca por nome, e-mail ou matrícula: contém o texto, sem diferenciar maiúsculas. % e _ valem como texto literal.",
               "title": "Q"
             },
-            "description": "Busca por nome ou e-mail: contém o texto, sem diferenciar maiúsculas. % e _ valem como texto literal."
+            "description": "Busca por nome, e-mail ou matrícula: contém o texto, sem diferenciar maiúsculas. % e _ valem como texto literal."
           },
           {
             "name": "page",
