@@ -1,0 +1,1633 @@
+openapi: 3.0.3
+info:
+  title: THAF 2.0 - API de Manutenção de Reservatórios (contrato inicial PROPOSTO)
+  version: 0.2.0-proposta
+  description: |
+    Contrato INICIAL e PROPOSTO da tarefa T04-S1-A, reconciliado com o schema MySQL
+    do grupo (docs/schema-mysql.sql, database industria_reservatorios no Aiven).
+    Inventário de origem: docs/T04-S1-A-inventario.md.
+
+    - DADOS SIMULADOS: toda telemetria vem de um CLP simulado. Nenhum valor desta
+      API pode ser apresentado como medição real de equipamento. O banco não tem
+      coluna de origem: o aviso vale para a API inteira (inventário P11).
+    - SEM COMANDOS FÍSICOS: esta API não envia comando, escrita ou setpoint a CLP,
+      OPC UA ou qualquer equipamento. Ela só recebe telemetria (ingestão) e expõe
+      leituras, alarmes e cadastros. Não existe e não deve existir endpoint de atuação.
+    - ALARMES DE NÍVEL SÃO CRIADOS PELO BANCO: o trigger trg_alerta_nivel_reservatorio
+      grava em alarmes_sistema quando nivel_percentual <= 30 ou >= 90. A API não cria
+      nem duplica esses alarmes; ela só os consulta e reconhece.
+    - Implementado até agora (branch feature/T04-S1-B-auth-base): GET /health e
+      POST /auth/login. O resto é PROPOSTA ainda sem implementação.
+    - Dono de cada operação: extensão `x-owner` (Tomelin = T04, Egon = T05). A divisão
+      é PROPOSTA e ainda precisa ser confirmada com o Egon (inventário seção 5).
+    - Nomes de campo: iguais às colunas do MySQL, com a PK exposta como `id`.
+      Exceção: /auth/login segue o que a S1-B implementou (inventário P19).
+    - Os enums espelham os ENUM inline do script MySQL.
+    - Datas e horas em ISO 8601. Timestamps em UTC (fuso da sessão MySQL a
+      confirmar, inventário P16).
+    - RBAC: 403 quando o perfil autenticado não tem permissão. A matriz
+      perfil x endpoint é ponto em aberto (inventário P13).
+    - Exclusão (DELETE) não faz parte deste contrato inicial (inventário P6 e P14).
+servers:
+  - url: http://localhost:8000
+    description: Desenvolvimento local (PROPOSTA)
+tags:
+  - name: health
+    description: "Dono: Tomelin (T04). Implementado na S1-B."
+  - name: auth
+    description: "Dono: Tomelin (T04). Login JWT e RBAC básico implementados na S1-B."
+  - name: perfis
+    description: "Dono: Tomelin (T04). Tabela perfis."
+  - name: usuarios
+    description: "Dono: Tomelin (T04). RF06-RF09. Tabela usuarios."
+  - name: setores
+    description: "Dono: Tomelin (T04). RF01. Tabela setores_planta."
+  - name: reservatorios
+    description: "Dono: Tomelin (T04). RF01. Tabela reservatorios (o ativo do projeto)."
+  - name: telemetria
+    description: "Dono: EGON (T05). Tabela leituras_telemetria. Dados SIMULADOS. Sem comandos físicos."
+  - name: alarmes
+    description: "Dono: EGON (T05). Tabela alarmes_sistema. Os alarmes de nível são criados só pelo trigger do banco."
+  - name: solicitacoes-servico
+    description: "Dono: Tomelin (T04). RF02/RF13. Tabela solicitacoes_servico."
+  - name: ordens-servico
+    description: "Dono: Tomelin (T04). RF02. Tabela ordens_servico (sem coluna de status, inventário P9)."
+  - name: pecas
+    description: "Dono: Tomelin (T04). RF04. Tabela almoxarifado_pecas."
+  - name: planos-preventivos
+    description: "Dono: Tomelin (T04). RF05. Tabela plano_manutencao_preventiva."
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [health]
+      x-owner: Tomelin (T04)
+      summary: Verifica se a API está no ar
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: API no ar
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /auth/login:
+    post:
+      tags: [auth]
+      x-owner: Tomelin (T04)
+      summary: Autentica por e-mail ou matrícula e devolve um token de acesso (JWT)
+      description: |
+        FATO (implementado na S1-B, branch feature/T04-S1-B-auth-base):
+        - `login` com "@" é tratado como e-mail (comparado em minúsculas com
+          usuarios.email_usuario). Sem "@", é comparado com usuarios.matricula.
+        - A senha é conferida com bcrypt contra usuarios.senha_hash. Um hash em
+          outro formato (ex. SHA-256 legado do sa-thaf) não autentica (inventário P4).
+        - Usuário com ativo = FALSE ou NULL recebe 401.
+        - O erro é sempre 401 genérico, sem revelar se o login existe.
+        - JWT HS256 com sub (id do usuário), perfil, iat e exp. Validade padrão de
+          15 minutos (JWT_EXPIRE_MINUTES).
+        - Nas rotas protegidas, o perfil é relido do banco a cada requisição.
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            example:
+              login: "20240001"
+              password: "senha-de-exemplo"
+      responses:
+        "200":
+          description: Autenticado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "401":
+          description: Login ou senha inválidos, ou usuário inativo (mensagem genérica)
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, example: Bearer }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "Login ou senha inválidos." }
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /perfis:
+    get:
+      tags: [perfis]
+      x-owner: Tomelin (T04)
+      summary: Lista os perfis de acesso
+      operationId: listPerfis
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Página de perfis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PerfilPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /usuarios:
+    get:
+      tags: [usuarios]
+      x-owner: Tomelin (T04)
+      summary: Lista usuários (RF08; também atende RF03 com os filtros de perfil e turno)
+      operationId: listUsuarios
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: perfil_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: turno
+          in: query
+          schema: { $ref: "#/components/schemas/Turno" }
+        - name: ativo
+          in: query
+          description: Sem o filtro, lista só os ativos (PROPOSTA).
+          schema: { type: boolean }
+        - name: q
+          in: query
+          description: Busca por nome, e-mail ou matrícula
+          schema: { type: string }
+      responses:
+        "200":
+          description: Página de usuários
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsuarioPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [usuarios]
+      x-owner: Tomelin (T04)
+      summary: Cadastra usuário (RF06). A senha é gravada com bcrypt.
+      operationId: createUsuario
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UsuarioCreate"
+      responses:
+        "201":
+          description: Criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usuario"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /usuarios/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [usuarios]
+      x-owner: Tomelin (T04)
+      summary: Busca usuário por id
+      operationId: getUsuario
+      responses:
+        "200":
+          description: Usuário
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usuario"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [usuarios]
+      x-owner: Tomelin (T04)
+      summary: Atualiza usuário, inclusive senha, perfil e inativação (RF07, RF09)
+      description: |
+        PROPOSTA: a "remoção" do RF07 é `ativo: false`. A API não apaga usuários,
+        porque o DELETE apagaria em cascata as SS e OS ligadas (inventário P14).
+      operationId: updateUsuario
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UsuarioUpdate"
+      responses:
+        "200":
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usuario"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /setores:
+    get:
+      tags: [setores]
+      x-owner: Tomelin (T04)
+      summary: Lista setores da planta (RF01)
+      operationId: listSetores
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: q
+          in: query
+          description: Busca por nome
+          schema: { type: string }
+      responses:
+        "200":
+          description: Página de setores
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetorPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [setores]
+      x-owner: Tomelin (T04)
+      summary: Cadastra setor (RF01)
+      operationId: createSetor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetorCreate"
+      responses:
+        "201":
+          description: Criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Setor"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /setores/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [setores]
+      x-owner: Tomelin (T04)
+      summary: Busca setor por id
+      operationId: getSetor
+      responses:
+        "200":
+          description: Setor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Setor"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [setores]
+      x-owner: Tomelin (T04)
+      summary: Atualiza setor (RF01)
+      operationId: updateSetor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetorUpdate"
+      responses:
+        "200":
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Setor"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /reservatorios:
+    get:
+      tags: [reservatorios]
+      x-owner: Tomelin (T04)
+      summary: Lista reservatórios (RF01)
+      operationId: listReservatorios
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: setor_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: status_operacional
+          in: query
+          schema: { $ref: "#/components/schemas/StatusOperacional" }
+        - name: tag_ativo
+          in: query
+          schema: { type: string, maxLength: 20 }
+      responses:
+        "200":
+          description: Página de reservatórios
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservatorioPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [reservatorios]
+      x-owner: Tomelin (T04)
+      summary: Cadastra reservatório (RF01)
+      operationId: createReservatorio
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReservatorioCreate"
+      responses:
+        "201":
+          description: Criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservatorio"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /reservatorios/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [reservatorios]
+      x-owner: Tomelin (T04)
+      summary: Busca reservatório por id
+      operationId: getReservatorio
+      responses:
+        "200":
+          description: Reservatório
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservatorio"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [reservatorios]
+      x-owner: Tomelin (T04)
+      summary: Atualiza reservatório (RF01)
+      operationId: updateReservatorio
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReservatorioUpdate"
+      responses:
+        "200":
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservatorio"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /telemetria/lote:
+    post:
+      tags: [telemetria]
+      x-owner: EGON (T05)
+      summary: Ingestão em lote de telemetria SIMULADA (coletor -> API)
+      description: |
+        Usado pelo coletor Python. SEM COMANDOS FÍSICOS: só recebe dados SIMULADOS.
+        - Cada item vira uma linha em leituras_telemetria. registrado_em é a hora do
+          INSERT (default do banco), não a hora da medição (inventário P17).
+        - ALARMES: o trigger trg_alerta_nivel_reservatorio do banco cria os alarmes
+          de nível (nivel_percentual <= 30 ou >= 90). A API NÃO cria alarmes ao
+          ingerir. Os alarmes gerados aparecem em GET /alarmes.
+        - Sem idempotência: o schema não tem chave de evento. Reenviar um item grava
+          outra leitura e pode gerar outro alarme pelo trigger (inventário P17).
+        - Validação: corpo ou item fora do schema → 422 e nada é gravado.
+          reservatorio_id inexistente → o item volta em `rejeitados` e os demais
+          são gravados (status 200).
+        - maxItems = 500 é limite PROPOSTO da API, não limite industrial.
+      operationId: ingestTelemetriaLote
+      security:
+        - bearerAuth: []
+        - ingestToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TelemetriaLote"
+            example:
+              items:
+                - reservatorio_id: 1
+                  nivel_percentual: 55
+                  corrente: 3.75
+                  vibracao: 1.45
+                  rotacao: 3480
+                  temperatura: 52.5
+                  estado: 5
+                  pressao: 1.2
+                  vazao: 350.0
+      responses:
+        "200":
+          description: Lote processado (pode conter itens rejeitados)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TelemetriaLoteResultado"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /telemetria:
+    get:
+      tags: [telemetria]
+      x-owner: EGON (T05)
+      summary: Consulta leituras de telemetria SIMULADA
+      operationId: listTelemetria
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: reservatorio_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: estado
+          in: query
+          schema: { $ref: "#/components/schemas/EstadoOperacao" }
+        - name: de
+          in: query
+          description: registrado_em >= de (UTC)
+          schema: { type: string, format: date-time }
+        - name: ate
+          in: query
+          description: registrado_em < ate (UTC)
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Página de leituras (ordenadas por registrado_em desc)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeituraTelemetriaPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /alarmes:
+    get:
+      tags: [alarmes]
+      x-owner: EGON (T05)
+      summary: Consulta alarmes (os de nível são criados pelo trigger do banco)
+      operationId: listAlarmes
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: reservatorio_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: classe_alarme
+          in: query
+          schema: { $ref: "#/components/schemas/ClasseAlarme" }
+        - name: reconhecido
+          in: query
+          schema: { type: boolean }
+        - name: de
+          in: query
+          description: criado_em >= de (UTC)
+          schema: { type: string, format: date-time }
+        - name: ate
+          in: query
+          description: criado_em < ate (UTC)
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Página de alarmes (ordenados por criado_em desc)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlarmePage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /alarmes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [alarmes]
+      x-owner: EGON (T05)
+      summary: Busca alarme por id
+      operationId: getAlarme
+      responses:
+        "200":
+          description: Alarme
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alarme"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /alarmes/{id}/reconhecer:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [alarmes]
+      x-owner: EGON (T05)
+      summary: Reconhece um alarme (reconhecido = TRUE)
+      description: |
+        Sem corpo. Idempotente: reconhecer um alarme já reconhecido devolve 200 sem
+        alterar nada. Só muda alarmes_sistema.reconhecido: o schema não guarda quem
+        nem quando reconheceu (inventário P18). Não envia nada a equipamento.
+      operationId: reconhecerAlarme
+      responses:
+        "200":
+          description: Alarme reconhecido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alarme"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /solicitacoes-servico:
+    get:
+      tags: [solicitacoes-servico]
+      x-owner: Tomelin (T04)
+      summary: Lista solicitações de serviço (RF02)
+      operationId: listSolicitacoesServico
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: reservatorio_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/StatusSolicitacao" }
+        - name: prioridade
+          in: query
+          schema: { $ref: "#/components/schemas/Prioridade" }
+        - name: solicitante_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: tecnico_responsavel_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Página de solicitações (ordenadas por criado_em desc)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolicitacaoServicoPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [solicitacoes-servico]
+      x-owner: Tomelin (T04)
+      summary: Abre solicitação de serviço (RF02)
+      description: |
+        PROPOSTA: solicitante_id é o usuário autenticado (não vem no corpo).
+        A solicitação começa com status Aberta.
+      operationId: createSolicitacaoServico
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolicitacaoServicoCreate"
+      responses:
+        "201":
+          description: Criada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolicitacaoServico"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /solicitacoes-servico/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [solicitacoes-servico]
+      x-owner: Tomelin (T04)
+      summary: Busca solicitação de serviço por id
+      operationId: getSolicitacaoServico
+      responses:
+        "200":
+          description: Solicitação
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolicitacaoServico"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [solicitacoes-servico]
+      x-owner: Tomelin (T04)
+      summary: Atualiza solicitação, inclusive status e validação (RF02, RF13)
+      description: |
+        reservatorio_id e solicitante_id não são alteráveis (PROPOSTA). As
+        transições de status permitidas e o perfil de quem pode fazer cada uma são
+        ponto em aberto (inventário P9 e P13). Transição inválida → 409.
+      operationId: updateSolicitacaoServico
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolicitacaoServicoUpdate"
+      responses:
+        "200":
+          description: Atualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolicitacaoServico"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /ordens-servico:
+    get:
+      tags: [ordens-servico]
+      x-owner: Tomelin (T04)
+      summary: Lista ordens de serviço (RF02)
+      operationId: listOrdensServico
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: reservatorio_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: solicitacao_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: tecnico_executor_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: de
+          in: query
+          description: data_execucao >= de
+          schema: { type: string, format: date }
+        - name: ate
+          in: query
+          description: data_execucao <= ate
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Página de OS (ordenadas por data_execucao desc, id desc)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrdemServicoPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [ordens-servico]
+      x-owner: Tomelin (T04)
+      summary: Registra ordem de serviço (RF02)
+      description: |
+        PROPOSTA: reservatorio_id é copiado da solicitação (não vem no corpo), para
+        a OS não divergir da SS (inventário P20).
+      operationId: createOrdemServico
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrdemServicoCreate"
+      responses:
+        "201":
+          description: Criada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrdemServico"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /ordens-servico/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [ordens-servico]
+      x-owner: Tomelin (T04)
+      summary: Busca OS por id
+      operationId: getOrdemServico
+      responses:
+        "200":
+          description: OS
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrdemServico"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [ordens-servico]
+      x-owner: Tomelin (T04)
+      summary: Atualiza OS (RF02)
+      description: solicitacao_id e reservatorio_id não são alteráveis.
+      operationId: updateOrdemServico
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrdemServicoUpdate"
+      responses:
+        "200":
+          description: Atualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrdemServico"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /pecas:
+    get:
+      tags: [pecas]
+      x-owner: Tomelin (T04)
+      summary: Lista peças do almoxarifado (RF04)
+      operationId: listPecas
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: abaixo_do_minimo
+          in: query
+          description: true = só peças com quantidade_atual < estoque_minimo
+          schema: { type: boolean }
+        - name: q
+          in: query
+          description: Busca por nome ou SKU
+          schema: { type: string }
+      responses:
+        "200":
+          description: Página de peças
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PecaPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [pecas]
+      x-owner: Tomelin (T04)
+      summary: Cadastra peça (RF04)
+      operationId: createPeca
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PecaCreate"
+      responses:
+        "201":
+          description: Criada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Peca"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /pecas/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [pecas]
+      x-owner: Tomelin (T04)
+      summary: Busca peça por id
+      operationId: getPeca
+      responses:
+        "200":
+          description: Peça
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Peca"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [pecas]
+      x-owner: Tomelin (T04)
+      summary: Atualiza peça (RF04)
+      description: A movimentação (entradas/saídas) é lacuna do RF04, fora deste contrato (inventário P10).
+      operationId: updatePeca
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PecaUpdate"
+      responses:
+        "200":
+          description: Atualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Peca"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /planos-preventivos:
+    get:
+      tags: [planos-preventivos]
+      x-owner: Tomelin (T04)
+      summary: Lista planos de manutenção preventiva (RF05)
+      operationId: listPlanosPreventivos
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: reservatorio_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/StatusPlano" }
+        - name: vence_ate
+          in: query
+          description: data_proxima_execucao <= vence_ate
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Página de planos (ordenados por data_proxima_execucao)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanoPreventivoPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [planos-preventivos]
+      x-owner: Tomelin (T04)
+      summary: Cria plano de preventiva (RF05)
+      operationId: createPlanoPreventivo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanoPreventivoCreate"
+      responses:
+        "201":
+          description: Criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanoPreventivo"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /planos-preventivos/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [planos-preventivos]
+      x-owner: Tomelin (T04)
+      summary: Busca plano por id
+      operationId: getPlanoPreventivo
+      responses:
+        "200":
+          description: Plano
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanoPreventivo"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [planos-preventivos]
+      x-owner: Tomelin (T04)
+      summary: Atualiza plano de preventiva (RF05)
+      operationId: updatePlanoPreventivo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanoPreventivoUpdate"
+      responses:
+        "200":
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanoPreventivo"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token obtido em POST /auth/login. O perfil (RBAC) é relido do banco a cada requisição.
+    ingestToken:
+      type: apiKey
+      in: header
+      name: X-Ingest-Token
+      description: |
+        PROPOSTA / ponto em aberto: credencial do coletor (conta de serviço) só para
+        POST /telemetria/lote. Alternativa: JWT de usuário de serviço.
+        Nunca versionar o valor no repositório.
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    Page:
+      name: page
+      in: query
+      description: Página (começa em 1)
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      description: Itens por página
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    Unauthorized:
+      description: Não autenticado (token ausente, inválido ou expirado, ou usuário inativo)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "Não autenticado." }
+    Forbidden:
+      description: Autenticado, mas o perfil não tem permissão
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "Perfil sem permissão para esta operação." }
+    NotFound:
+      description: Recurso (ou referência, ex. perfil_id ou reservatorio_id) não encontrado
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "Recurso não encontrado." }
+    Conflict:
+      description: |
+        Violação de unicidade (email_usuario, matricula, nome_setor, tag_ativo,
+        codigo_sku, codigo_pmp) ou transição de status inválida.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "Já existe um registro com este valor." }
+    ValidationError:
+      description: Corpo ou parâmetros inválidos
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ValidationErrorBody" }
+
+  schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string }
+    ValidationErrorBody:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            required: [loc, msg]
+            properties:
+              loc:
+                type: array
+                items:
+                  oneOf:
+                    - type: string
+                    - type: integer
+              msg: { type: string }
+              type: { type: string }
+    PageMeta:
+      type: object
+      required: [page, page_size, total]
+      properties:
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok] }
+        version: { type: string, example: 0.1.0 }
+
+    # ---------- auth (FATO: igual à S1-B) ----------
+    LoginRequest:
+      type: object
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: E-mail (se contém "@") ou matrícula.
+        password: { type: string, format: password, minLength: 6 }
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in, user]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [bearer] }
+        expires_in: { type: integer, description: Segundos }
+        user: { $ref: "#/components/schemas/UsuarioLogin" }
+    UsuarioLogin:
+      type: object
+      description: Usuário devolvido no login (nomes em inglês, como a S1-B implementou; inventário P19).
+      required: [id, name, email, registration, profile_id, profile_name]
+      properties:
+        id: { type: integer, description: usuarios.id_usuario }
+        name: { type: string, description: usuarios.nome_usuario }
+        email: { type: string, description: usuarios.email_usuario }
+        registration: { type: string, description: usuarios.matricula }
+        profile_id: { type: integer, description: usuarios.perfil_id }
+        profile_name: { $ref: "#/components/schemas/PerfilNome" }
+
+    # ---------- perfis (tabela perfis) ----------
+    PerfilNome:
+      type: string
+      description: |
+        Nomes que a S1-B usa no RBAC (comparação exata). No banco são dados de
+        perfis.nome_perfil, sem CHECK. Confirmar os registros no Aiven (inventário P3).
+      enum: [Gerente, Coordenador, Supervisor, Técnico]
+    Perfil:
+      type: object
+      required: [id, nome_perfil]
+      properties:
+        id: { type: integer, description: perfis.id_perfil }
+        nome_perfil: { $ref: "#/components/schemas/PerfilNome" }
+        descricao_perfil: { type: string, nullable: true }
+    PerfilPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/Perfil" }
+
+    # ---------- usuarios (tabela usuarios) ----------
+    Turno:
+      type: string
+      description: Espelha usuarios.turno.
+      enum: ["1º Turno", "2º Turno", "3º Turno", "Administrativo"]
+    Usuario:
+      type: object
+      required: [id, perfil_id, perfil_nome, matricula, nome_usuario, cargo, email_usuario, ativo]
+      properties:
+        id: { type: integer, description: usuarios.id_usuario }
+        perfil_id: { type: integer }
+        perfil_nome:
+          allOf: [{ $ref: "#/components/schemas/PerfilNome" }]
+          readOnly: true
+          description: perfis.nome_perfil
+        matricula: { type: string, maxLength: 20 }
+        nome_usuario: { type: string, maxLength: 100 }
+        cargo: { type: string, maxLength: 60 }
+        turno:
+          allOf: [{ $ref: "#/components/schemas/Turno" }]
+          nullable: true
+        email_usuario: { type: string, format: email, maxLength: 100 }
+        ativo: { type: boolean, description: "NULL no banco é exposto como false (inventário P15)" }
+        criado_em: { type: string, format: date-time, nullable: true }
+    UsuarioCreate:
+      type: object
+      required: [perfil_id, matricula, nome_usuario, cargo, email_usuario, senha]
+      additionalProperties: false
+      properties:
+        perfil_id: { type: integer, minimum: 1 }
+        matricula: { type: string, minLength: 1, maxLength: 20 }
+        nome_usuario: { type: string, minLength: 3, maxLength: 100 }
+        cargo: { type: string, minLength: 1, maxLength: 60 }
+        turno:
+          allOf: [{ $ref: "#/components/schemas/Turno" }]
+          default: Administrativo
+        email_usuario: { type: string, format: email, maxLength: 100 }
+        senha: { type: string, format: password, minLength: 6, writeOnly: true, description: Gravada com bcrypt em senha_hash. }
+    UsuarioUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        perfil_id: { type: integer, minimum: 1 }
+        matricula: { type: string, minLength: 1, maxLength: 20 }
+        nome_usuario: { type: string, minLength: 3, maxLength: 100 }
+        cargo: { type: string, minLength: 1, maxLength: 60 }
+        turno: { $ref: "#/components/schemas/Turno" }
+        email_usuario: { type: string, format: email, maxLength: 100 }
+        senha: { type: string, format: password, minLength: 6, writeOnly: true }
+        ativo: { type: boolean, description: "false = inativação (RF07, inventário P6)" }
+    UsuarioPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/Usuario" }
+
+    # ---------- setores (tabela setores_planta) ----------
+    Setor:
+      type: object
+      required: [id, nome_setor]
+      properties:
+        id: { type: integer, description: setores_planta.id_setor }
+        nome_setor: { type: string, maxLength: 100 }
+        descricao_setor: { type: string, nullable: true }
+    SetorCreate:
+      type: object
+      required: [nome_setor]
+      additionalProperties: false
+      properties:
+        nome_setor: { type: string, minLength: 1, maxLength: 100 }
+        descricao_setor: { type: string, nullable: true }
+    SetorUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        nome_setor: { type: string, minLength: 1, maxLength: 100 }
+        descricao_setor: { type: string, nullable: true }
+    SetorPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/Setor" }
+
+    # ---------- reservatorios (tabela reservatorios) ----------
+    StatusOperacional:
+      type: string
+      description: Espelha reservatorios.status_operacional.
+      enum: [Operando, Em Manutenção, Crítico, Parado]
+    Reservatorio:
+      type: object
+      required: [id, setor_id, tag_ativo, nome_reservatorio, capacidade_maxima_litros, nivel_alerta_minimo_pct, nivel_alerta_maximo_pct, status_operacional]
+      properties:
+        id: { type: integer, description: reservatorios.id_reservatorio }
+        setor_id: { type: integer }
+        tag_ativo: { type: string, maxLength: 20 }
+        nome_reservatorio: { type: string, maxLength: 100 }
+        capacidade_maxima_litros: { type: number, description: "DECIMAL(10,2). Default 8500.00." }
+        nivel_alerta_minimo_pct:
+          type: integer
+          description: Default 30. O trigger de alarmes NÃO usa esta coluna; usa 30 fixo (inventário P18).
+        nivel_alerta_maximo_pct:
+          type: integer
+          description: Default 90. O trigger de alarmes NÃO usa esta coluna; usa 90 fixo (inventário P18).
+        status_operacional: { $ref: "#/components/schemas/StatusOperacional" }
+        ultima_atualizacao:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
+          description: ON UPDATE CURRENT_TIMESTAMP (muda em qualquer UPDATE da linha).
+    ReservatorioCreate:
+      type: object
+      description: nivel_alerta_minimo_pct < nivel_alerta_maximo_pct (validado no servidor, 422).
+      required: [setor_id, tag_ativo, nome_reservatorio]
+      additionalProperties: false
+      properties:
+        setor_id: { type: integer, minimum: 1 }
+        tag_ativo: { type: string, minLength: 1, maxLength: 20 }
+        nome_reservatorio: { type: string, minLength: 1, maxLength: 100 }
+        capacidade_maxima_litros: { type: number, exclusiveMinimum: true, minimum: 0, maximum: 99999999.99, default: 8500.00 }
+        nivel_alerta_minimo_pct: { type: integer, minimum: 0, maximum: 100, default: 30 }
+        nivel_alerta_maximo_pct: { type: integer, minimum: 0, maximum: 100, default: 90 }
+        status_operacional:
+          allOf: [{ $ref: "#/components/schemas/StatusOperacional" }]
+          default: Operando
+    ReservatorioUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        setor_id: { type: integer, minimum: 1 }
+        tag_ativo: { type: string, minLength: 1, maxLength: 20 }
+        nome_reservatorio: { type: string, minLength: 1, maxLength: 100 }
+        capacidade_maxima_litros: { type: number, exclusiveMinimum: true, minimum: 0, maximum: 99999999.99 }
+        nivel_alerta_minimo_pct: { type: integer, minimum: 0, maximum: 100 }
+        nivel_alerta_maximo_pct: { type: integer, minimum: 0, maximum: 100 }
+        status_operacional: { $ref: "#/components/schemas/StatusOperacional" }
+    ReservatorioPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/Reservatorio" }
+
+    # ---------- telemetria (tabela leituras_telemetria) — EGON ----------
+    EstadoOperacao:
+      type: integer
+      description: |
+        leituras_telemetria.estado (comentário do script):
+        1 = Crítico (nível BAIXO no trigger), 3 = Encher, 5 = 50%, 7 = 70%,
+        9 = Crítico (nível ALTO no trigger). 1 e 9 têm o mesmo rótulo "Crítico":
+        não exibir os dois só como "Crítico".
+      enum: [1, 3, 5, 7, 9]
+    LeituraTelemetriaEntrada:
+      type: object
+      description: |
+        Uma leitura SIMULADA: reservatorio_id + as 8 variáveis reais do schema.
+        Os limites abaixo vêm da capacidade das colunas e do comentário do script.
+        NÃO são limites industriais (inventário P12).
+      required: [reservatorio_id, nivel_percentual, corrente, vibracao, rotacao, temperatura, estado, pressao, vazao]
+      additionalProperties: false
+      properties:
+        reservatorio_id: { type: integer, minimum: 1, description: "Deve existir em reservatorios.id_reservatorio" }
+        nivel_percentual: { type: integer, minimum: 0, maximum: 100, description: "% (INT; faixa do comentário, o banco não tem CHECK)", example: 55 }
+        corrente: { type: number, minimum: 0, maximum: 9999.99, description: "A (DECIMAL(6,2)); nominal em 220V", example: 3.75 }
+        vibracao: { type: number, minimum: 0, maximum: 9999.99, description: "mm/s (DECIMAL(6,2))", example: 1.45 }
+        rotacao: { type: integer, minimum: 0, description: "RPM (INT)", example: 3480 }
+        temperatura: { type: number, minimum: -999.99, maximum: 999.99, description: "°C (DECIMAL(5,2))", example: 52.5 }
+        estado: { $ref: "#/components/schemas/EstadoOperacao" }
+        pressao: { type: number, minimum: -9999.99, maximum: 9999.99, description: "bar (DECIMAL(6,2)); exemplo ilustrativo", example: 1.2 }
+        vazao: { type: number, minimum: 0, maximum: 99999999.99, description: "Unidade no script: L (DECIMAL(10,2)); a confirmar (P12); exemplo ilustrativo", example: 350.0 }
+    LeituraTelemetria:
+      type: object
+      description: Leitura gravada (SIMULADA).
+      required: [id, reservatorio_id, nivel_percentual, corrente, vibracao, rotacao, temperatura, estado, pressao, vazao, registrado_em]
+      properties:
+        id: { type: integer, format: int64, description: leituras_telemetria.id_leitura }
+        reservatorio_id: { type: integer }
+        nivel_percentual: { type: integer }
+        corrente: { type: number }
+        vibracao: { type: number }
+        rotacao: { type: integer }
+        temperatura: { type: number }
+        estado: { $ref: "#/components/schemas/EstadoOperacao" }
+        pressao: { type: number }
+        vazao: { type: number }
+        registrado_em: { type: string, format: date-time, description: "Hora do INSERT (default do banco), não da medição" }
+    TelemetriaLote:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: { $ref: "#/components/schemas/LeituraTelemetriaEntrada" }
+    TelemetriaLoteResultado:
+      type: object
+      required: [recebidos, aceitos, rejeitados]
+      properties:
+        recebidos: { type: integer, minimum: 0 }
+        aceitos: { type: integer, minimum: 0, description: Leituras gravadas. Os alarmes que o trigger criar aparecem em GET /alarmes. }
+        rejeitados:
+          type: array
+          items:
+            type: object
+            required: [indice, motivo]
+            properties:
+              indice: { type: integer, minimum: 0, description: "Posição do item em items[]" }
+              reservatorio_id: { type: integer, nullable: true }
+              motivo: { type: string, example: "reservatório inexistente" }
+    LeituraTelemetriaPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/LeituraTelemetria" }
+
+    # ---------- alarmes (tabela alarmes_sistema) — EGON ----------
+    ClasseAlarme:
+      type: string
+      description: |
+        Espelha alarmes_sistema.classe_alarme. O trigger só gera AVISO e ERRO.
+        Quem gera Info e AlarmesBomba é ponto em aberto (inventário P18).
+      enum: [AVISO, ERRO, Info, AlarmesBomba]
+    Alarme:
+      type: object
+      required: [id, reservatorio_id, classe_alarme, mensagem_alarme, reconhecido]
+      properties:
+        id: { type: integer, format: int64, description: alarmes_sistema.id_alarme }
+        reservatorio_id: { type: integer }
+        leitura_id: { type: integer, format: int64, nullable: true, description: "NULL se a leitura foi apagada (ON DELETE SET NULL)" }
+        classe_alarme: { $ref: "#/components/schemas/ClasseAlarme" }
+        mensagem_alarme: { type: string, maxLength: 255 }
+        nivel_registrado: { type: integer, nullable: true }
+        estado_operacao:
+          allOf: [{ $ref: "#/components/schemas/EstadoOperacao" }]
+          nullable: true
+          description: Cópia de leituras_telemetria.estado no momento do alarme.
+        reconhecido: { type: boolean, description: "NULL no banco é exposto como false (inventário P15)" }
+        criado_em: { type: string, format: date-time, nullable: true }
+    AlarmePage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/Alarme" }
+
+    # ---------- solicitacoes-servico (tabela solicitacoes_servico) ----------
+    Prioridade:
+      type: string
+      description: Espelha solicitacoes_servico.prioridade.
+      enum: [Baixa, Média, Alta, Crítica]
+    TipoManutencaoSolicitacao:
+      type: string
+      description: Espelha solicitacoes_servico.tipo_manutencao.
+      enum: [Corretiva, Preventiva, Preditiva]
+    StatusSolicitacao:
+      type: string
+      description: Espelha solicitacoes_servico.status. Transições a definir (inventário P9).
+      enum: [Aberta, Em Análise, Aguardando Peças, Em Execução, Aguardando Validação, Concluída]
+    SolicitacaoServico:
+      type: object
+      required: [id, reservatorio_id, solicitante_id, descricao_problema, prioridade, tipo_manutencao, status]
+      properties:
+        id: { type: integer, description: solicitacoes_servico.id_ss }
+        reservatorio_id: { type: integer }
+        solicitante_id: { type: integer, description: usuarios.id_usuario }
+        tecnico_responsavel_id: { type: integer, nullable: true }
+        aprovador_id: { type: integer, nullable: true, description: Quem valida (RF13). }
+        descricao_problema: { type: string }
+        prioridade: { $ref: "#/components/schemas/Prioridade" }
+        tipo_manutencao: { $ref: "#/components/schemas/TipoManutencaoSolicitacao" }
+        status: { $ref: "#/components/schemas/StatusSolicitacao" }
+        criado_em: { type: string, format: date-time, nullable: true }
+        atualizado_em: { type: string, format: date-time, nullable: true }
+    SolicitacaoServicoCreate:
+      type: object
+      required: [reservatorio_id, descricao_problema]
+      additionalProperties: false
+      properties:
+        reservatorio_id: { type: integer, minimum: 1 }
+        tecnico_responsavel_id: { type: integer, minimum: 1, nullable: true }
+        descricao_problema: { type: string, minLength: 1 }
+        prioridade:
+          allOf: [{ $ref: "#/components/schemas/Prioridade" }]
+          default: Média
+        tipo_manutencao:
+          allOf: [{ $ref: "#/components/schemas/TipoManutencaoSolicitacao" }]
+          default: Corretiva
+    SolicitacaoServicoUpdate:
+      type: object
+      description: reservatorio_id e solicitante_id não são alteráveis.
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        tecnico_responsavel_id: { type: integer, minimum: 1, nullable: true }
+        aprovador_id: { type: integer, minimum: 1, nullable: true }
+        descricao_problema: { type: string, minLength: 1 }
+        prioridade: { $ref: "#/components/schemas/Prioridade" }
+        tipo_manutencao: { $ref: "#/components/schemas/TipoManutencaoSolicitacao" }
+        status: { $ref: "#/components/schemas/StatusSolicitacao" }
+    SolicitacaoServicoPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/SolicitacaoServico" }
+
+    # ---------- ordens-servico (tabela ordens_servico) ----------
+    TipoManutencaoOrdem:
+      type: string
+      description: Espelha ordens_servico.tipo_manutencao.
+      enum: [Corretiva, Preventiva, Preditiva, Melhoria]
+    OrdemServico:
+      type: object
+      required: [id, solicitacao_id, reservatorio_id, tecnico_executor_id, tipo_manutencao, descricao_execucao, data_execucao, hora_inicio, hora_fim]
+      properties:
+        id: { type: integer, description: ordens_servico.id_os }
+        solicitacao_id: { type: integer }
+        reservatorio_id: { type: integer, readOnly: true, description: Copiado da solicitação (inventário P20). }
+        tecnico_executor_id: { type: integer, description: usuarios.id_usuario }
+        tipo_manutencao: { $ref: "#/components/schemas/TipoManutencaoOrdem" }
+        descricao_execucao: { type: string }
+        pecas_utilizadas: { type: string, nullable: true, description: Texto livre; não dá baixa em almoxarifado_pecas. }
+        data_execucao: { type: string, format: date }
+        hora_inicio: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", example: "08:00" }
+        hora_fim: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", example: "10:30" }
+        criado_em: { type: string, format: date-time, nullable: true }
+    OrdemServicoCreate:
+      type: object
+      description: hora_fim > hora_inicio (validado no servidor, 422).
+      required: [solicitacao_id, tecnico_executor_id, tipo_manutencao, descricao_execucao, data_execucao, hora_inicio, hora_fim]
+      additionalProperties: false
+      properties:
+        solicitacao_id: { type: integer, minimum: 1 }
+        tecnico_executor_id: { type: integer, minimum: 1 }
+        tipo_manutencao: { $ref: "#/components/schemas/TipoManutencaoOrdem" }
+        descricao_execucao: { type: string, minLength: 1 }
+        pecas_utilizadas: { type: string, nullable: true }
+        data_execucao: { type: string, format: date }
+        hora_inicio: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+        hora_fim: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+    OrdemServicoUpdate:
+      type: object
+      description: solicitacao_id e reservatorio_id não são alteráveis.
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        tecnico_executor_id: { type: integer, minimum: 1 }
+        tipo_manutencao: { $ref: "#/components/schemas/TipoManutencaoOrdem" }
+        descricao_execucao: { type: string, minLength: 1 }
+        pecas_utilizadas: { type: string, nullable: true }
+        data_execucao: { type: string, format: date }
+        hora_inicio: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+        hora_fim: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+    OrdemServicoPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/OrdemServico" }
+
+    # ---------- pecas (tabela almoxarifado_pecas) ----------
+    Peca:
+      type: object
+      required: [id, codigo_sku, nome_peca, quantidade_atual, estoque_minimo, abaixo_do_minimo]
+      properties:
+        id: { type: integer, description: almoxarifado_pecas.id_peca }
+        codigo_sku: { type: string, maxLength: 30 }
+        nome_peca: { type: string, maxLength: 100 }
+        especificacao_tecnica: { type: string, maxLength: 150, nullable: true }
+        quantidade_atual: { type: integer }
+        estoque_minimo: { type: integer }
+        localizacao_estoque: { type: string, maxLength: 50, nullable: true }
+        abaixo_do_minimo: { type: boolean, readOnly: true, description: "Calculado: quantidade_atual < estoque_minimo" }
+    PecaCreate:
+      type: object
+      required: [codigo_sku, nome_peca]
+      additionalProperties: false
+      properties:
+        codigo_sku: { type: string, minLength: 1, maxLength: 30 }
+        nome_peca: { type: string, minLength: 1, maxLength: 100 }
+        especificacao_tecnica: { type: string, maxLength: 150, nullable: true }
+        quantidade_atual: { type: integer, minimum: 0, default: 0, description: "O banco aceita negativo; a API não." }
+        estoque_minimo: { type: integer, minimum: 0, default: 2 }
+        localizacao_estoque: { type: string, maxLength: 50, nullable: true }
+    PecaUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        codigo_sku: { type: string, minLength: 1, maxLength: 30 }
+        nome_peca: { type: string, minLength: 1, maxLength: 100 }
+        especificacao_tecnica: { type: string, maxLength: 150, nullable: true }
+        quantidade_atual: { type: integer, minimum: 0 }
+        estoque_minimo: { type: integer, minimum: 0 }
+        localizacao_estoque: { type: string, maxLength: 50, nullable: true }
+    PecaPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/Peca" }
+
+    # ---------- planos-preventivos (tabela plano_manutencao_preventiva) ----------
+    Frequencia:
+      type: string
+      description: Espelha plano_manutencao_preventiva.frequencia.
+      enum: [Semanal, Quinzenal, Mensal, Semestral, Anual]
+    StatusPlano:
+      type: string
+      description: Espelha plano_manutencao_preventiva.status.
+      enum: [Agendada, Em Execução, Concluída, Atrasada]
+    PlanoPreventivo:
+      type: object
+      required: [id, reservatorio_id, codigo_pmp, titulo_atividade, frequencia, data_proxima_execucao, status]
+      properties:
+        id: { type: integer, description: plano_manutencao_preventiva.id_pmp }
+        reservatorio_id: { type: integer }
+        tecnico_responsavel_id: { type: integer, nullable: true, description: usuarios.id_usuario }
+        codigo_pmp: { type: string, maxLength: 50 }
+        titulo_atividade: { type: string, maxLength: 100 }
+        descricao_atividade: { type: string, nullable: true }
+        frequencia: { $ref: "#/components/schemas/Frequencia" }
+        data_proxima_execucao: { type: string, format: date }
+        status: { $ref: "#/components/schemas/StatusPlano" }
+    PlanoPreventivoCreate:
+      type: object
+      required: [reservatorio_id, codigo_pmp, titulo_atividade, frequencia, data_proxima_execucao]
+      additionalProperties: false
+      properties:
+        reservatorio_id: { type: integer, minimum: 1 }
+        tecnico_responsavel_id: { type: integer, minimum: 1, nullable: true }
+        codigo_pmp: { type: string, minLength: 1, maxLength: 50 }
+        titulo_atividade: { type: string, minLength: 1, maxLength: 100 }
+        descricao_atividade: { type: string, nullable: true }
+        frequencia: { $ref: "#/components/schemas/Frequencia" }
+        data_proxima_execucao: { type: string, format: date }
+        status:
+          allOf: [{ $ref: "#/components/schemas/StatusPlano" }]
+          default: Agendada
+    PlanoPreventivoUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        reservatorio_id: { type: integer, minimum: 1 }
+        tecnico_responsavel_id: { type: integer, minimum: 1, nullable: true }
+        codigo_pmp: { type: string, minLength: 1, maxLength: 50 }
+        titulo_atividade: { type: string, minLength: 1, maxLength: 100 }
+        descricao_atividade: { type: string, nullable: true }
+        frequencia: { $ref: "#/components/schemas/Frequencia" }
+        data_proxima_execucao: { type: string, format: date }
+        status: { $ref: "#/components/schemas/StatusPlano" }
+    PlanoPreventivoPage:
+      allOf:
+        - $ref: "#/components/schemas/PageMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/PlanoPreventivo" }
