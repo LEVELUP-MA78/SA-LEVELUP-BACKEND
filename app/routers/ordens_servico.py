@@ -11,18 +11,25 @@ from sqlalchemy.orm import Session
 from app.crud import Paginacao, http_404, paginar
 from app.database import get_db
 from app.deps import get_current_user
-from app.models import OrdemServico, Usuario
+from app.models import ID_MAXIMO, OrdemServico, Usuario
+from app.respostas import respostas
 from app.routers.solicitacoes import ve_tudo
 from app.schemas import OrdemServicoOut, Pagina
 
 router = APIRouter(prefix="/ordens-servico", tags=["ordens-servico"])
 
 
-@router.get("", response_model=Pagina[OrdemServicoOut])
+@router.get(
+    "",
+    response_model=Pagina[OrdemServicoOut],
+    summary="Lista ordens de serviço",
+    description="Gerente, Coordenador e Supervisor veem todas; os demais perfis só as que executaram. Paginado; filtros por reservatório, executor e período.",
+    responses=respostas(401),
+)
 def listar_ordens(
     pag: Paginacao = Depends(),
-    reservatorio_id: int | None = Query(None, ge=1),
-    tecnico_executor_id: int | None = Query(None, ge=1),
+    reservatorio_id: int | None = Query(None, ge=1, le=ID_MAXIMO),
+    tecnico_executor_id: int | None = Query(None, ge=1, le=ID_MAXIMO),
     data_inicial: date | None = Query(None, description="data_execucao >= data_inicial"),
     data_final: date | None = Query(None, description="data_execucao <= data_final"),
     db: Session = Depends(get_db),
@@ -53,9 +60,15 @@ def listar_ordens(
     return paginar(db, stmt, pag, OrdemServicoOut.de)
 
 
-@router.get("/{id_os}", response_model=OrdemServicoOut)
+@router.get(
+    "/{id_os}",
+    response_model=OrdemServicoOut,
+    summary="Consulta ordem de serviço",
+    description="Fora da visibilidade do perfil responde 404.",
+    responses=respostas(401, 404),
+)
 def obter_ordem(
-    id_os: int = Path(ge=1),
+    id_os: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> OrdemServicoOut:

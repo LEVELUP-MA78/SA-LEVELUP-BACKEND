@@ -1,3 +1,9 @@
+# ===========================================================================================
+# AVISO (T04-S3-A): este é o CONTRATO INICIAL proposto na T04-S1-A, mantido só como histórico.
+# Ele DIVERGE do que foi implementado (rotas, nomes de campo e enums).
+# O contrato VIGENTE é docs/openapi.json, gerado do código por scripts/exportar_openapi.py.
+# Comparação entre os dois: docs/T04-S3-A-revisao-seguranca.md, seção 6.
+# ===========================================================================================
 openapi: 3.0.3
 info:
   title: THAF - API de Manutenção (contrato inicial PROPOSTO)

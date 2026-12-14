@@ -8,7 +8,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import PerfilNome, Usuario
+from app.models import ID_MAXIMO, PerfilNome, Usuario
 
 NAO_ENCONTRADO = "Recurso não encontrado."
 DUPLICADO = "Já existe um registro com este valor."
@@ -19,7 +19,7 @@ class Paginacao:
 
     def __init__(
         self,
-        page: int = Query(1, ge=1, description="Página (começa em 1)"),
+        page: int = Query(1, ge=1, le=ID_MAXIMO, description="Página (começa em 1)"),
         page_size: int = Query(20, ge=1, le=100, description="Itens por página"),
     ):
         self.page = page

@@ -18,7 +18,8 @@ from app import auditoria
 from app.crud import Paginacao, http_404, http_409, paginar, validar_tecnico
 from app.database import get_db
 from app.deps import get_current_user, require_perfis
-from app.models import OrdemServico, PerfilNome, Reservatorio, SolicitacaoServico, Usuario
+from app.models import ID_MAXIMO, OrdemServico, PerfilNome, Reservatorio, SolicitacaoServico, Usuario
+from app.respostas import respostas
 from app.schemas import (
     AtribuirTecnico,
     OrdemServicoCreate,
@@ -80,12 +81,19 @@ def _proibido(detail: str) -> HTTPException:
 
 def _auditor(request: Request, autor: Usuario, acao: str, alvo_id: int | None, campos: list[str] | None = None):
     def _registrar(resultado: str, alvo: int | None = alvo_id) -> None:
-        auditoria.registrar(request, autor.id_usuario, acao, "solicitacao_servico", alvo, resultado, campos=campos)
+        auditoria.registrar(request, autor, acao, "solicitacao_servico", alvo, resultado, campos=campos)
 
     return _registrar
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, response_model=SolicitacaoOut)
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SolicitacaoOut,
+    summary="Abre solicitação de serviço",
+    description="Gerente, Coordenador e Supervisor. Nasce Aberta; solicitante_id é sempre o usuário autenticado.",
+    responses=respostas(401, 403, 404, 413),
+)
 def criar_solicitacao(
     body: SolicitacaoCreate,
     request: Request,
@@ -104,13 +112,19 @@ def criar_solicitacao(
     return SolicitacaoOut.de(ss)
 
 
-@router.get("", response_model=Pagina[SolicitacaoOut])
+@router.get(
+    "",
+    response_model=Pagina[SolicitacaoOut],
+    summary="Lista solicitações de serviço",
+    description="Gerente, Coordenador e Supervisor veem todas; os demais perfis só as atribuídas a eles. Paginado.",
+    responses=respostas(401),
+)
 def listar_solicitacoes(
     pag: Paginacao = Depends(),
     status_: StatusSS | None = Query(None, alias="status"),
     prioridade: Prioridade | None = Query(None),
-    reservatorio_id: int | None = Query(None, ge=1),
-    tecnico_responsavel_id: int | None = Query(None, ge=1),
+    reservatorio_id: int | None = Query(None, ge=1, le=ID_MAXIMO),
+    tecnico_responsavel_id: int | None = Query(None, ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> dict:
@@ -128,20 +142,32 @@ def listar_solicitacoes(
     return paginar(db, stmt, pag, SolicitacaoOut.de)
 
 
-@router.get("/{id_ss}", response_model=SolicitacaoOut)
+@router.get(
+    "/{id_ss}",
+    response_model=SolicitacaoOut,
+    summary="Consulta solicitação de serviço",
+    description="Fora da visibilidade do perfil responde 404.",
+    responses=respostas(401, 404),
+)
 def obter_solicitacao(
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> SolicitacaoOut:
     return SolicitacaoOut.de(_carregar(db, id_ss, user))
 
 
-@router.patch("/{id_ss}", response_model=SolicitacaoOut)
+@router.patch(
+    "/{id_ss}",
+    response_model=SolicitacaoOut,
+    summary="Edita solicitação de serviço",
+    description="Gerente, Coordenador e Supervisor, só com status Aberta ou Em Análise (409 nos demais). Status não é editável aqui.",
+    responses=respostas(401, 403, 404, 409, 413),
+)
 def atualizar_solicitacao(
     body: SolicitacaoUpdate,
     request: Request,
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     autor: Usuario = Depends(_gestores),
 ) -> SolicitacaoOut:
@@ -163,11 +189,16 @@ def atualizar_solicitacao(
     return SolicitacaoOut.de(ss)
 
 
-@router.post("/{id_ss}/atribuir", response_model=SolicitacaoOut)
+@router.post(
+    "/{id_ss}/atribuir",
+    response_model=SolicitacaoOut,
+    summary="Atribui técnico responsável",
+    responses=respostas(401, 403, 404, 409, 413),
+)
 def atribuir_tecnico(
     body: AtribuirTecnico,
     request: Request,
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     autor: Usuario = Depends(_gestores),
 ) -> SolicitacaoOut:
@@ -203,10 +234,15 @@ def _carregar_do_responsavel(db: Session, id_ss: int, user: Usuario, registrar) 
     return ss
 
 
-@router.post("/{id_ss}/iniciar", response_model=SolicitacaoOut)
+@router.post(
+    "/{id_ss}/iniciar",
+    response_model=SolicitacaoOut,
+    summary="Inicia a execução",
+    responses=respostas(401, 403, 404, 409),
+)
 def iniciar_execucao(
     request: Request,
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> SolicitacaoOut:
@@ -224,11 +260,17 @@ def iniciar_execucao(
     return SolicitacaoOut.de(ss)
 
 
-@router.post("/{id_ss}/ordens-servico", status_code=status.HTTP_201_CREATED, response_model=OrdemServicoOut)
+@router.post(
+    "/{id_ss}/ordens-servico",
+    status_code=status.HTTP_201_CREATED,
+    response_model=OrdemServicoOut,
+    summary="Registra a ordem de serviço executada",
+    responses=respostas(401, 403, 404, 409, 413),
+)
 def registrar_ordem_servico(
     body: OrdemServicoCreate,
     request: Request,
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> OrdemServicoOut:
@@ -250,15 +292,20 @@ def registrar_ordem_servico(
     db.add(os_)
     db.commit()
     db.refresh(os_)
-    auditoria.registrar(request, user.id_usuario, "ordem_servico.registrar", "ordem_servico", os_.id_os, "sucesso")
+    auditoria.registrar(request, user, "ordem_servico.registrar", "ordem_servico", os_.id_os, "sucesso")
     return OrdemServicoOut.de(os_)
 
 
-@router.post("/{id_ss}/validar", response_model=SolicitacaoOut)
+@router.post(
+    "/{id_ss}/validar",
+    response_model=SolicitacaoOut,
+    summary="Aceite técnico (aprova ou reprova)",
+    responses=respostas(401, 403, 404, 409, 413),
+)
 def validar_solicitacao(
     body: ValidacaoSolicitacao,
     request: Request,
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     autor: Usuario = Depends(_validadores),
 ) -> SolicitacaoOut:

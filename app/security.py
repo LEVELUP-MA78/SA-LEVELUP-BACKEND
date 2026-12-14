@@ -16,12 +16,19 @@ def verify_password(password: str, senha_hash: str) -> bool:
     try:
         return bcrypt.checkpw(password.encode("utf-8"), senha_hash.encode("ascii"))
     except ValueError:
-        # Senha > 72 bytes ou hash fora do formato bcrypt: trata como credencial inválida.
+        # Senha > 72 bytes ou hash fora do formato bcrypt (ex.: SHA-256 legado): credencial
+        # inválida. O bcrypt recusa esses casos sem calcular nada; o hash fictício abaixo
+        # mantém o custo, para o tempo de resposta não revelar o usuário.
+        _gastar_um_bcrypt()
         return False
 
 
 # Hash fixo usado quando o e-mail não existe, para o tempo de resposta não revelar isso.
 _DUMMY_HASH = hash_password("senha-inexistente-apenas-para-tempo-constante")
+
+
+def _gastar_um_bcrypt() -> None:
+    bcrypt.checkpw(b"senha-ficticia", _DUMMY_HASH.encode("ascii"))
 
 
 def verify_dummy_password(password: str) -> None:

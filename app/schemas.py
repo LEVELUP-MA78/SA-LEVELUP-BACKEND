@@ -15,6 +15,7 @@ from pydantic import (
 )
 
 from app.models import (
+    ID_MAXIMO,
     FREQUENCIAS,
     PRIORIDADES,
     STATUS_OPERACIONAL,
@@ -36,10 +37,16 @@ class Health(BaseModel):
     version: str
 
 
+# Campos de senha: só entrada (writeOnly) e mascarados nos clientes OpenAPI.
+_SENHA_DOC = {"format": "password", "writeOnly": True}
+
+
 class LoginRequest(BaseModel):
     # E-mail (se contém "@") ou matrícula.
     login: str = Field(min_length=1, max_length=100)
-    password: str = Field(min_length=6)
+    # Teto de 72 caracteres: nenhuma senha válida passa disso (o cadastro limita a 72 bytes,
+    # limite do bcrypt). Evita processar corpos gigantes no login.
+    password: str = Field(min_length=6, max_length=72, json_schema_extra=_SENHA_DOC)
 
 
 class UserOut(BaseModel):
@@ -71,6 +78,11 @@ class Pagina(BaseModel, Generic[T]):
     page_size: int
     total: int
     items: list[T]
+
+
+# Teto dos textos livres (colunas TEXT). Os que não tinham limite (descricao_setor,
+# descricao_atividade) passam a usar o mesmo de descricao_problema.
+TEXTO_LIVRE_MAX = 5000
 
 
 def _texto(min_length: int, max_length: int):
@@ -125,24 +137,24 @@ class _AtualizacaoParcial(BaseModel):
 class UsuarioCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    perfil_id: int = Field(ge=1)
+    perfil_id: int = Field(ge=1, le=ID_MAXIMO)
     matricula: _texto(1, 20)
     nome_usuario: _texto(3, 100)
     cargo: _texto(1, 60)
     turno: Turno = "Administrativo"
     email_usuario: Email
-    senha: str = Field(min_length=8)
+    senha: str = Field(min_length=8, json_schema_extra=_SENHA_DOC)
 
     _validar_senha = field_validator("senha")(_senha_valida)
 
 
 class UsuarioUpdate(_AtualizacaoParcial):
-    perfil_id: int | None = Field(default=None, ge=1)
+    perfil_id: int | None = Field(default=None, ge=1, le=ID_MAXIMO)
     nome_usuario: _texto(3, 100) | None = None
     cargo: _texto(1, 60) | None = None
     turno: Turno | None = None
     email_usuario: Email | None = None
-    senha: str | None = Field(default=None, min_length=8)  # redefinição de senha
+    senha: str | None = Field(default=None, min_length=8, json_schema_extra=_SENHA_DOC)  # redefinição de senha
     ativo: bool | None = None  # false = inativação (RF07); não existe DELETE
 
     _validar_senha = field_validator("senha")(lambda v: v if v is None else _senha_valida(v))
@@ -183,14 +195,14 @@ class SetorCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     nome_setor: _texto(1, 100)
-    descricao_setor: str | None = None
+    descricao_setor: str | None = Field(default=None, max_length=TEXTO_LIVRE_MAX)
 
 
 class SetorUpdate(_AtualizacaoParcial):
     _NULAVEIS: ClassVar[frozenset[str]] = frozenset({"descricao_setor"})
 
     nome_setor: _texto(1, 100) | None = None
-    descricao_setor: str | None = None
+    descricao_setor: str | None = Field(default=None, max_length=TEXTO_LIVRE_MAX)
 
 
 class SetorOut(BaseModel):
@@ -205,7 +217,7 @@ class SetorOut(BaseModel):
 class ReservatorioCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    setor_id: int = Field(ge=1)
+    setor_id: int = Field(ge=1, le=ID_MAXIMO)
     tag_ativo: _texto(1, 20)
     nome_reservatorio: _texto(1, 100)
     capacidade_maxima_litros: Capacidade = Decimal("8500.00")
@@ -222,7 +234,7 @@ class ReservatorioCreate(BaseModel):
 
 class ReservatorioUpdate(_AtualizacaoParcial):
     # A regra mínimo < máximo é conferida na rota, combinando com os valores já gravados.
-    setor_id: int | None = Field(default=None, ge=1)
+    setor_id: int | None = Field(default=None, ge=1, le=ID_MAXIMO)
     tag_ativo: _texto(1, 20) | None = None
     nome_reservatorio: _texto(1, 100) | None = None
     capacidade_maxima_litros: Capacidade | None = None
@@ -301,7 +313,7 @@ StatusSS = Literal[STATUS_SS]
 class SolicitacaoCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    reservatorio_id: int = Field(ge=1)
+    reservatorio_id: int = Field(ge=1, le=ID_MAXIMO)
     descricao_problema: _texto(1, 5000)
     prioridade: Prioridade = "Média"
     tipo_manutencao: TipoManutencaoSS = "Corretiva"  # DEFAULT do schema
@@ -316,7 +328,7 @@ class SolicitacaoUpdate(_AtualizacaoParcial):
 class AtribuirTecnico(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    tecnico_responsavel_id: int = Field(ge=1)
+    tecnico_responsavel_id: int = Field(ge=1, le=ID_MAXIMO)
 
 
 class ValidacaoSolicitacao(BaseModel):
@@ -419,25 +431,25 @@ StatusPMPGravavel = Literal["Agendada", "Em Execução", "Concluída"]
 class PreventivaCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    reservatorio_id: int = Field(ge=1)
+    reservatorio_id: int = Field(ge=1, le=ID_MAXIMO)
     codigo_pmp: _texto(1, 50)
     titulo_atividade: _texto(1, 100)
-    descricao_atividade: str | None = None
+    descricao_atividade: str | None = Field(default=None, max_length=TEXTO_LIVRE_MAX)
     frequencia: Frequencia
     data_proxima_execucao: date
-    tecnico_responsavel_id: int | None = Field(default=None, ge=1)
+    tecnico_responsavel_id: int | None = Field(default=None, ge=1, le=ID_MAXIMO)
 
 
 class PreventivaUpdate(_AtualizacaoParcial):
     _NULAVEIS: ClassVar[frozenset[str]] = frozenset({"descricao_atividade", "tecnico_responsavel_id"})
 
-    reservatorio_id: int | None = Field(default=None, ge=1)
+    reservatorio_id: int | None = Field(default=None, ge=1, le=ID_MAXIMO)
     codigo_pmp: _texto(1, 50) | None = None
     titulo_atividade: _texto(1, 100) | None = None
-    descricao_atividade: str | None = None
+    descricao_atividade: str | None = Field(default=None, max_length=TEXTO_LIVRE_MAX)
     frequencia: Frequencia | None = None
     data_proxima_execucao: date | None = None
-    tecnico_responsavel_id: int | None = Field(default=None, ge=1)
+    tecnico_responsavel_id: int | None = Field(default=None, ge=1, le=ID_MAXIMO)
     status: StatusPMPGravavel | None = None
 
 

@@ -9,7 +9,8 @@ from app import auditoria
 from app.crud import Paginacao, commit_ou_conflito, http_404, http_409, paginar
 from app.database import get_db
 from app.deps import require_perfis
-from app.models import Perfil, PerfilNome, Usuario
+from app.models import ID_MAXIMO, Perfil, PerfilNome, Usuario
+from app.respostas import respostas
 from app.schemas import Pagina, UsuarioCreate, UsuarioOut, UsuarioUpdate
 from app.security import hash_password
 
@@ -38,7 +39,14 @@ def _duplicidade(db: Session, *, matricula: str | None = None, email: str | None
     return "Já existe um usuário com este e-mail."
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, response_model=UsuarioOut)
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=UsuarioOut,
+    summary="Cadastra usuário",
+    description="Só Gerente. A senha é gravada com bcrypt e nunca sai da API. Matrícula e e-mail são únicos (409).",
+    responses=respostas(401, 403, 404, 409, 413),
+)
 def criar_usuario(
     body: UsuarioCreate,
     request: Request,
@@ -46,7 +54,7 @@ def criar_usuario(
     autor: Usuario = Depends(_so_gerente),
 ) -> UsuarioOut:
     def _registrar(resultado: str, alvo_id: int | None = None) -> None:
-        auditoria.registrar(request, autor.id_usuario, "usuario.criar", "usuario", alvo_id, resultado)
+        auditoria.registrar(request, autor, "usuario.criar", "usuario", alvo_id, resultado)
 
     if db.get(Perfil, body.perfil_id) is None:
         _registrar("nao_encontrado")
@@ -74,11 +82,17 @@ def criar_usuario(
     return UsuarioOut.de(usuario)
 
 
-@router.get("", response_model=Pagina[UsuarioOut])
+@router.get(
+    "",
+    response_model=Pagina[UsuarioOut],
+    summary="Lista usuários",
+    description="Só Gerente. Paginado; filtros por ativo e perfil.",
+    responses=respostas(401, 403),
+)
 def listar_usuarios(
     pag: Paginacao = Depends(),
     ativo: bool | None = Query(None, description="Sem o filtro, lista todos. ativo NULL no banco conta como inativo."),
-    perfil_id: int | None = Query(None, ge=1),
+    perfil_id: int | None = Query(None, ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     _: Usuario = Depends(_so_gerente),
 ) -> dict:
@@ -92,9 +106,15 @@ def listar_usuarios(
     return paginar(db, stmt, pag, UsuarioOut.de)
 
 
-@router.get("/{id_usuario}", response_model=UsuarioOut)
+@router.get(
+    "/{id_usuario}",
+    response_model=UsuarioOut,
+    summary="Consulta usuário",
+    description="Só Gerente. Dados cadastrais do usuário (nunca a senha nem o hash).",
+    responses=respostas(401, 403, 404),
+)
 def obter_usuario(
-    id_usuario: int = Path(ge=1),
+    id_usuario: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     _: Usuario = Depends(_so_gerente),
 ) -> UsuarioOut:
@@ -104,11 +124,17 @@ def obter_usuario(
     return UsuarioOut.de(usuario)
 
 
-@router.patch("/{id_usuario}", response_model=UsuarioOut)
+@router.patch(
+    "/{id_usuario}",
+    response_model=UsuarioOut,
+    summary="Atualiza, redefine senha ou inativa usuário",
+    description="Só Gerente. ativo=false inativa (não existe DELETE); o token do usuário inativado deixa de valer na hora. Um Gerente não inativa a si mesmo (409).",
+    responses=respostas(401, 403, 404, 409, 413),
+)
 def atualizar_usuario(
     body: UsuarioUpdate,
     request: Request,
-    id_usuario: int = Path(ge=1),
+    id_usuario: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     autor: Usuario = Depends(_so_gerente),
 ) -> UsuarioOut:
@@ -117,7 +143,7 @@ def atualizar_usuario(
     acao = "usuario.inativar" if dados.get("ativo") is False else "usuario.atualizar"
 
     def _registrar(resultado: str) -> None:
-        auditoria.registrar(request, autor.id_usuario, acao, "usuario", id_usuario, resultado, campos=campos)
+        auditoria.registrar(request, autor, acao, "usuario", id_usuario, resultado, campos=campos)
 
     usuario = db.get(Usuario, id_usuario)
     if usuario is None:

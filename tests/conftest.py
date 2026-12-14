@@ -9,6 +9,8 @@ import secrets
 # uma chave JWT aleatória gerada só para esta execução de testes.
 os.environ.pop("DATABASE_URL", None)
 os.environ.pop("DB_SSL_CA", None)
+for _var in ("LOGIN_MAX_FALHAS", "LOGIN_JANELA_SEGUNDOS", "CORS_ORIGENS", "API_DOCS_HABILITADA"):
+    os.environ.pop(_var, None)  # os testes usam os padrões do código
 os.environ["JWT_SECRET_KEY"] = secrets.token_urlsafe(32)
 os.environ["JWT_EXPIRE_MINUTES"] = "15"
 
@@ -18,7 +20,9 @@ from sqlalchemy import create_engine, null, select  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+from app.config import get_login_janela_segundos, get_login_max_falhas  # noqa: E402
 from app.database import Base, get_db  # noqa: E402
+from app.limite_login import LimitadorLogin, obter_limitador  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Perfil, PerfilNome, Usuario  # noqa: E402
 from app.security import create_access_token, hash_password  # noqa: E402
@@ -78,6 +82,9 @@ def client(session_factory):
             yield session
 
     app.dependency_overrides[get_db] = _override_get_db
+    # Limitador de login novo a cada teste: as falhas de um teste não bloqueiam o próximo.
+    limitador = LimitadorLogin(get_login_max_falhas(), get_login_janela_segundos())
+    app.dependency_overrides[obter_limitador] = lambda: limitador
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
