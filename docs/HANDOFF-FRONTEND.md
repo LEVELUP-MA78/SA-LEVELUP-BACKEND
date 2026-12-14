@@ -2,6 +2,7 @@
 
 **Para:** Juliana e Luiza (frontend). **Cópia:** Matheus (telemetria), nas partes de contrato.
 **Contrato:** `docs/openapi.json` (versão congelada `1.0.0-rc1`; regras de mudança em `docs/CONGELAMENTO-API.md`).
+**Onde está o código:** na branch `feature/T04-S3-B-congelar-api`. A `main` ainda não tem a API (lacuna c9).
 **Lacunas:** `docs/LACUNAS-T04.md`. **Perguntas para vocês:** `docs/PERGUNTAS-PARA-O-GRUPO.md` (itens marcados "Juliana").
 
 > **Dados SIMULADOS.** Todos os exemplos abaixo foram gerados pela própria API rodando com SQLite em memória e usuários, setores e reservatórios fictícios (`*@exemplo.local`, senha `senha-ficticia-123`). Não são dados reais, e nada foi executado contra o banco do Aiven. A API não envia comandos físicos.
@@ -241,7 +242,7 @@ Transição fora de ordem: 409 com a explicação no `detail`. "Aguardando Peça
 Existem **duas versões** do `docs/openapi-inicial.yaml`, por causa da forma como os PRs foram empilhados (lacuna c1):
 
 - **Nesta branch** (e nas S1-B a S3-A): a primeira proposta da S1-A (rotas em inglês: `/users`, `/assets`, `/work-orders`, `/maintenance-plans`). A comparação campo a campo dela com o vigente está em `docs/T04-S3-A-revisao-seguranca.md`, seção 6.
-- **Na `main`, depois do merge do PR #2**: a proposta **0.2.0**, reconciliada com o schema MySQL (rotas em português). Se o frontend foi feito sobre o YAML que vocês têm hoje da S1-A, provavelmente é esta. A comparação com o vigente está abaixo.
+- **Na `main`** (o PR #2 foi mergeado em 2026-12-14): a proposta **0.2.0**, reconciliada com o schema MySQL (rotas em português). Se o frontend foi feito sobre o YAML que vocês têm hoje da S1-A, provavelmente é esta. A comparação com o vigente está abaixo.
 
 ### 9.1 Rotas (0.2.0 → vigente)
 

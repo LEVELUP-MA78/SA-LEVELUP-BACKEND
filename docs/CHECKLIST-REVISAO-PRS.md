@@ -1,13 +1,29 @@
 # Checklist de revisão e merge dos PRs da T04 (backend)
 
 **Para:** quem for revisar e mergear os PRs do backend da T04.
-**Estado em 2026-12-14:** todos os PRs em **Draft**; **nenhum aprovado**. Este documento não aprova nada: os campos de revisor, data e aceite estão em branco de propósito.
+Este documento não aprova nada: os campos de revisor, data e aceite estão em branco de propósito.
+
+## 0. Situação real dos PRs (atualizada em 2026-12-14, depois das 17:16)
+
+Enquanto a S3-B era feita, os PRs foram mergeados no GitHub (dados lidos do `git fetch`):
+
+| PR | Mergeado por | Quando (-03:00) | Merge em qual branch | Commit do merge |
+|---|---|---|---|---|
+| #2 S1-A | Juliana Branco | 16:51 | **`main`** | `4154682` |
+| #4 S1-B | Juliana Branco | 17:14 | `feature/T04-S1-A-inventario-endpoints` (base do PR, **não** a `main`) | `955a7cf` |
+| #6 S2-A | Juliana Branco | 17:15 | `feature/T04-S1-B-auth-base` (base do PR) | `92ba66b` |
+| #8 S2-B | Juliana Branco | 17:15 | `feature/T04-S2-A-ativos-usuarios` (base do PR) | `e2bb79e` |
+| #10 S3-A | Juliana Branco | 17:16 | `feature/T04-S2-B-os-preventiva` (base do PR) | `1179eae` |
+
+**Consequência:** a `main` tem hoje só a S1-A (documentação). O código da API (S1-B a S3-A) está nas branches de feature, **não na `main`**: os PRs #4 a #10 foram mergeados cada um na branch-base, porque o destino não foi trocado para `main` depois do merge do anterior (lacuna c9). A branch `feature/T04-S2-B-os-preventiva` agora tem o mesmo conteúdo da S3-A.
+
+**Validado localmente (sem push, branch descartável apagada):** `main` atual (`4154682`) + `git merge --no-ff` da S3-B (`feature/T04-S3-B-congelar-api`): **sem conflito, 1042 testes passando**, OpenAPI em dia. A S3-B contém todos os commits de S1-B a S3-A, então um PR dela para a `main` levaria a API inteira. **Qual caminho usar até a `main` é decisão do grupo** (`docs/PERGUNTAS-PARA-O-GRUPO.md`, pergunta 25). As seções 1 a 3 abaixo descrevem a revisão como planejada antes desses merges e continuam valendo como roteiro do que revisar.
 
 > **Dados SIMULADOS.** Todas as validações abaixo rodaram com SQLite em memória e dados fictícios. Nenhum passo conecta ao Aiven, roda `alembic upgrade` ou executa DDL, e nenhum deve fazer isso.
 
-## 1. Simulação do merge da pilha (feita na S3-B, só local)
+## 1. Simulação do merge da pilha (feita na S3-B, só local, antes dos merges da seção 0)
 
-Branch descartável `scratch/validar-pilha`, criada a partir da `origin/main` (`b832a57`), com `git merge --no-ff` de cada PR, na ordem. Em cada passo: `pytest -q` e, quando existe, `python scripts/exportar_openapi.py --verificar`. A branch foi apagada no fim e nunca foi publicada.
+Branch descartável `scratch/validar-pilha`, criada a partir da `origin/main` da época (`b832a57`), com `git merge --no-ff` de cada PR, na ordem. Em cada passo: `pytest -q` e, quando existe, `python scripts/exportar_openapi.py --verificar`. A branch foi apagada no fim e nunca foi publicada.
 
 | Passo | PR | Ponta mergeada | Conflito? | `pytest -q` | OpenAPI `--verificar` |
 |---|---|---|---|---|---|
@@ -153,7 +169,7 @@ Branch descartável `scratch/validar-pilha`, criada a partir da `origin/main` (`
 | Campo | Valor |
 |---|---|
 | Branch | `feature/T04-S3-B-congelar-api` (tag local `api-1.0.0-rc1` no commit final) |
-| Destino | ao abrir, a branch da S3-A; **depois do merge do #10, mudar para `main`** |
+| Destino | planejado: a branch da S3-A e depois a `main`. **Com a situação da seção 0, o destino é decisão do grupo** (pergunta 25); o merge direto na `main` atual foi validado localmente sem conflito. |
 | Conteúdo | lacunas de código a1, a2, a3, a5 e a6 fechadas com testes; marker `essenciais`; `API_VERSION = 1.0.0-rc1`; documentos `CONGELAMENTO-API`, `LACUNAS-T04`, `HANDOFF-FRONTEND`, `TESTES`, `PERGUNTAS-PARA-O-GRUPO` e este checklist |
 
 **O que revisar**

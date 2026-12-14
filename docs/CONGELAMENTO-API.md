@@ -18,7 +18,7 @@
 `rc` = *release candidate*. O contrato está congelado, mas a versão só vira `1.0.0` quando:
 
 1. a responsável da frente (**Juliana**) validar a revisão de segurança da S3-A (dependência da S3-B, ainda pendente: lacuna c6);
-2. os PRs #2, #4, #6, #8, #10 e o da S3-B forem revisados e mergeados na `main`, nessa ordem (`docs/CHECKLIST-REVISAO-PRS.md`).
+2. o código chegar à `main`. O #2 já está na `main`; os #4 a #10 foram mergeados nas branches-base, e não na `main` (lacuna c9; situação e caminho em `docs/CHECKLIST-REVISAO-PRS.md`, seção 0).
 
 Se a validação ou a revisão pedirem mudança de contrato, a próxima versão é `1.0.0-rc2`, seguindo as regras da seção 2.
 

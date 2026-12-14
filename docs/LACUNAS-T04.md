@@ -4,7 +4,7 @@
 |---|---|
 | Etapa | T04-S3-B (congelar API e aprovar PRs) |
 | Versão da API | `1.0.0-rc1` (ver `docs/CONGELAMENTO-API.md`) |
-| Origem | `docs/T04-S3-A-revisao-seguranca.md`, seção 4 (6 lacunas de código + 19 que dependem do grupo), atualizada nesta etapa, mais as lacunas novas encontradas na S3-B (`c1` a `c8`) |
+| Origem | `docs/T04-S3-A-revisao-seguranca.md`, seção 4 (6 lacunas de código + 19 que dependem do grupo), atualizada nesta etapa, mais as lacunas novas encontradas na S3-B (`c1` a `c9`) |
 | Data | 2026-12-14 |
 
 > **Dados SIMULADOS.** Tudo o que foi verificado aqui rodou em SQLite em memória, com dados simulados. Nenhuma lacuna foi testada contra o banco do Aiven, e nenhuma DDL foi executada. Os itens que dependem do schema ficam abertos até o grupo decidir.
@@ -19,7 +19,7 @@ Esta é a "lista explícita de lacunas" do critério de aceite da T04. **Nenhum 
 |---|---|---|---|
 | (a) Só de código, herdadas da S3-A | 6 | 5 | 1 (depende de b4) |
 | (b) Decisão do grupo, herdadas da S3-A | 19 | 0 | 19 |
-| (c) Novas na S3-B | 8 | 0 | 8 |
+| (c) Novas na S3-B | 9 | 0 | 9 |
 
 ## (a) Lacunas só de código (herdadas da S3-A)
 
@@ -68,3 +68,4 @@ Esta é a "lista explícita de lacunas" do critério de aceite da T04. **Nenhum 
 | c6 | Validação da revisão da S3-A pela responsável da frente (Juliana) ainda pendente; é dependência da S3-B. | média | processo | Juliana | A versão fica como `rc1` (candidata) até a validação e o merge dos PRs; só então vira `1.0.0`. | Aberto |
 | c7 | Risco residual de a1: quem já conhece o e-mail de uma conta e aceita se bloquear pode descobrir se uma matrícula é da mesma conta (o contador é compartilhado). | baixa | código | grupo | Revela a associação e-mail ↔ matrícula, não a existência da conta. Custa ao atacante bloquear a própria tentativa por 5 minutos. | Aberto: risco aceito e documentado (unificar a chave exige isso). |
 | c8 | Os testes emitem `StarletteDeprecationWarning` (o `TestClient` pede o pacote `httpx2`). | baixa | decisão do grupo | grupo | Nenhum hoje. Uma versão futura do Starlette pode exigir o pacote novo para rodar os testes. Não foi instalado: dependência nova precisa de aprovação. | Aberto |
+| c9 | **Código da API fora da `main`.** Durante a S3-B, o PR #2 foi mergeado na `main` (`4154682`), mas os PRs #4, #6, #8 e #10 foram mergeados cada um na branch-base dele (S1-A, S1-B, S2-A, S2-B), e não na `main`. Hoje a `main` só tem a documentação da S1-A. | alta | processo | Juliana / grupo | Quem usar a `main` (frontend, deploy) não encontra a API. | Aberto. Validado localmente: a S3-B entra na `main` atual sem conflito, com 1042 testes passando. O caminho (PR da S3-B direto para a `main`, ou outro) é decisão do grupo: pergunta 25. |
