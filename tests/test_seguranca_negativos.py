@@ -58,6 +58,7 @@ def test_inventario_tem_as_rotas_publicas_e_so_documentacao_fora_da_api():
 
 
 @pytest.mark.parametrize(("metodo", "caminho"), rotas_protegidas())
+@pytest.mark.essenciais
 def test_toda_rota_protegida_exige_token_401(client, metodo, caminho):
     r = chamar(client, metodo, preencher(caminho, 1), corpo={} if metodo in METODOS_ESCRITA else None)
     assert r.status_code == 401, f"{metodo} {caminho} respondeu {r.status_code} sem token"
@@ -114,6 +115,7 @@ CABECALHOS_INVALIDOS = {
 @pytest.mark.filterwarnings("ignore:The HMAC key is")  # caso HS512 de propósito
 @pytest.mark.parametrize("caso", sorted(CABECALHOS_INVALIDOS))
 @pytest.mark.parametrize("rota", ["/perfis", "/usuarios"])
+@pytest.mark.essenciais
 def test_token_invalido_401(client, caso, rota):
     r = client.get(rota, headers=CABECALHOS_INVALIDOS[caso]())
     assert r.status_code == 401, caso
@@ -125,6 +127,7 @@ def test_usuario_inativo_com_token_ainda_valido_401(client, auth, matricula):
     assert client.get("/perfis", headers=auth(matricula)).status_code == 401
 
 
+@pytest.mark.essenciais
 def test_inativacao_vale_na_hora_para_token_ja_emitido(client, auth, session_factory):
     cabecalho = auth("C001")
     assert client.get("/perfis", headers=cabecalho).status_code == 200
@@ -142,6 +145,7 @@ def test_usuario_apagado_com_token_ainda_valido_401(client, auth, session_factor
     assert client.get("/perfis", headers=cabecalho).status_code == 401
 
 
+@pytest.mark.essenciais
 def test_perfil_do_token_e_ignorado_vale_o_do_banco(client, session_factory):
     """Token legítimo do Técnico com claim perfil=Gerente (ex.: perfil rebaixado depois da
     emissão): o RBAC lê perfis.nome_perfil no banco, não o token."""
@@ -154,6 +158,7 @@ def test_perfil_do_token_e_ignorado_vale_o_do_banco(client, session_factory):
 # ---------------------------------------------------------------------------
 # c) Matriz de perfil (RBAC): rota x perfil, por parametrização
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_matriz_cobre_exatamente_as_rotas_protegidas():
     """Rota nova (ou removida) sem entrada na MATRIZ quebra aqui: decida o perfil antes."""
     assert set(MATRIZ) == set(rotas_protegidas())
@@ -163,6 +168,7 @@ def test_matriz_cobre_exatamente_as_rotas_protegidas():
     ("metodo", "caminho", "perfil"),
     [(m, c, p) for (m, c) in sorted(MATRIZ) for p in PERFIS],
 )
+@pytest.mark.essenciais
 def test_matriz_rbac(client, auth, metodo, caminho, perfil):
     # Id válido mas inexistente e corpo vazio: o 403 do RBAC vem antes da validação e do
     # banco; quem tem permissão recebe 404/422/200, mas nunca 403.

@@ -84,6 +84,7 @@ def test_perfil_errado_403(client, auth, metodo, caminho, corpo, matricula):
 # ---------------------------------------------------------------------------
 # POST /usuarios (RF06)
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_criar_usuario_201_sem_senha_e_com_login(client, auth):
     tecnico = _perfil_id(client, auth, PerfilNome.TECNICO)
     r = client.post("/usuarios", json=_novo_usuario(tecnico), headers=auth("G001"))
@@ -111,6 +112,7 @@ def test_criar_usuario_turno_padrao_administrativo(client, auth):
     ("campo", "valor"),
     [("matricula", "G001"), ("email_usuario", "GERENTE@teste.local")],
 )
+@pytest.mark.essenciais
 def test_criar_usuario_duplicado_409(client, auth, campo, valor):
     r = client.post("/usuarios", json=_novo_usuario(1, **{campo: valor}), headers=auth("G001"))
     assert r.status_code == 409
@@ -142,6 +144,7 @@ def test_criar_usuario_invalido_422(client, auth, alteracao):
 # ---------------------------------------------------------------------------
 # GET /usuarios (RF08): paginação e filtros
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_listar_usuarios_paginado(client, auth):
     r = client.get("/usuarios", params={"page": 1, "page_size": 2}, headers=auth("G001"))
     assert r.status_code == 200
@@ -177,6 +180,7 @@ def _matriculas(client, auth, **params) -> tuple[int, list[str]]:
         ("nao-existe-ninguem", []),
     ],
 )
+@pytest.mark.essenciais
 def test_busca_q_por_nome_ou_email(client, auth, q, esperadas):
     assert _matriculas(client, auth, q=q, page_size=100) == (len(esperadas), esperadas)
 
@@ -242,6 +246,7 @@ def test_listar_usuarios_filtro_perfil_e_ativo(client, auth):
 # ---------------------------------------------------------------------------
 # GET /usuarios/{id}
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_obter_usuario_200(client, auth):
     r = client.get("/usuarios/1", headers=auth("G001"))
     assert r.status_code == 200
@@ -256,6 +261,7 @@ def test_obter_usuario_inexistente_404(client, auth):
 # ---------------------------------------------------------------------------
 # PATCH /usuarios/{id} (RF07, RF09)
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_atualizar_dados_e_perfil(client, auth):
     tecnico = _id_de(client, auth, "T001")
     coordenador = _perfil_id(client, auth, PerfilNome.COORDENADOR)
@@ -288,6 +294,7 @@ def test_redefinir_senha(client, auth):
     assert login(client, "T001").status_code == 401  # senha antiga deixou de valer
 
 
+@pytest.mark.essenciais
 def test_inativar_usuario_bloqueia_login_e_token(client, auth):
     tecnico = _id_de(client, auth, "T001")
     token_antigo = auth("T001")

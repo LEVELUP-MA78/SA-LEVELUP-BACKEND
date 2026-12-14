@@ -162,6 +162,7 @@ def test_leitura_liberada_a_todos(client, auth, base, matricula):
 # Criação e alteração
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("matricula", ["G001", "C001"])
+@pytest.mark.essenciais
 def test_criar_preventiva_201(client, auth, base, matricula):
     corpo = criar(
         client, auth, base, quem=matricula, descricao_atividade="Drenar e higienizar",
@@ -239,6 +240,7 @@ def test_atualizar_preventiva_erros(client, auth, base):
 # ---------------------------------------------------------------------------
 # Listagem, Atrasada calculada e concluir
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_atrasada_calculada_e_nao_gravada(client, auth, base, session_factory):
     atrasada = criar(client, auth, base, codigo_pmp="A", data_proxima_execucao="2026-12-06")
     em_dia = criar(client, auth, base, codigo_pmp="B", data_proxima_execucao="2026-12-07")
@@ -287,6 +289,7 @@ def test_listar_preventivas_paginacao_e_filtros(client, auth, base):
 
 
 @pytest.mark.parametrize("matricula", ["G001", "C001", "T001"])
+@pytest.mark.essenciais
 def test_concluir_avanca_a_data(client, auth, base, matricula):
     plano = criar(
         client, auth, base, frequencia="Mensal", data_proxima_execucao="2026-11-30",
@@ -345,6 +348,7 @@ def test_calendario_janela_maxima_de_366_dias(client, auth, base):
     assert _calendario(client, auth, "2026-12-07", "2026-12-07").status_code == 200  # um dia
 
 
+@pytest.mark.essenciais
 def test_calendario_expande_e_ordena(client, auth, base):
     semanal = criar(
         client, auth, base, codigo_pmp="SEM", frequencia="Semanal", data_proxima_execucao="2026-12-01",

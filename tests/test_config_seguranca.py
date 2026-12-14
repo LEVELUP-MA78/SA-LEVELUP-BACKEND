@@ -47,6 +47,7 @@ def test_chave_jwt_forte_e_aceita():
     validar_jwt_secret_key(secrets.token_urlsafe(32))
 
 
+@pytest.mark.essenciais
 def test_api_nao_sobe_com_chave_fraca(monkeypatch):
     monkeypatch.setenv("JWT_SECRET_KEY", "segredo")
     with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
@@ -73,6 +74,7 @@ def test_expiracao_invalida_impede_a_subida(monkeypatch, valor):
 
 
 @pytest.mark.parametrize("valor", ["61", "1440", "525600", "99999999999"])
+@pytest.mark.essenciais
 def test_expiracao_acima_do_teto_impede_a_subida(monkeypatch, valor):
     """T04-S3-B (lacuna a2): sem revogação de token, expiração longa é recusada na subida."""
     monkeypatch.setenv("JWT_EXPIRE_MINUTES", valor)
@@ -95,6 +97,7 @@ def test_teto_da_expiracao_e_60_minutos():
     assert (JWT_EXPIRE_MINUTES_PADRAO, JWT_EXPIRE_MINUTES_MAXIMO) == (15, 60)
 
 
+@pytest.mark.essenciais
 def test_token_tem_expiracao_e_algoritmo_fixo():
     token, expira_em = create_access_token(1, "Gerente")
     assert jwt.get_unverified_header(token)["alg"] == JWT_ALGORITHM == "HS256"

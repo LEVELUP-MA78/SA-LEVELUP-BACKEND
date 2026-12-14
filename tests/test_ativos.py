@@ -101,12 +101,14 @@ def test_leitura_liberada_para_qualquer_perfil(client, auth, ativos):
 # Setores
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("matricula", ["G001", "C001"])
+@pytest.mark.essenciais
 def test_criar_setor_201(client, auth, matricula):
     r = client.post("/setores", json={"nome_setor": " Tratamento "}, headers=auth(matricula))
     assert r.status_code == 201
     assert r.json() == {"id": r.json()["id"], "nome_setor": "Tratamento", "descricao_setor": None}
 
 
+@pytest.mark.essenciais
 def test_setor_duplicado_409(client, auth, ativos):
     h = auth("G001")
     assert client.post("/setores", json={"nome_setor": "Utilidades"}, headers=h).status_code == 409
@@ -114,6 +116,7 @@ def test_setor_duplicado_409(client, auth, ativos):
     assert client.patch(f"/setores/{outro}", json={"nome_setor": "Utilidades"}, headers=h).status_code == 409
 
 
+@pytest.mark.essenciais
 def test_listar_obter_atualizar_setor(client, auth, ativos):
     lista = client.get("/setores", headers=auth("T001")).json()
     assert (lista["total"], lista["items"][0]["nome_setor"]) == (1, "Utilidades")
@@ -146,6 +149,7 @@ def test_criar_reservatorio_201_com_defaults(client, auth, ativos, matricula):
     assert body["ultima_atualizacao"] is not None
 
 
+@pytest.mark.essenciais
 def test_criar_reservatorio_completo(client, auth, ativos):
     corpo = _novo_reservatorio(
         ativos["setor"],
@@ -218,6 +222,7 @@ def test_atualizar_reservatorio_invalido_422(client, auth, ativos, corpo):
     assert r.status_code == 422
 
 
+@pytest.mark.essenciais
 def test_atualizar_reservatorio_200(client, auth, ativos):
     r = client.patch(
         f"/reservatorios/{ativos['tq1']}",
@@ -264,6 +269,7 @@ def test_auditoria_de_ativos(client, auth, ativos, caplog):
     assert all(e["ip"] == "testclient" and e["autor_id"] for e in eventos)
 
 
+@pytest.mark.essenciais
 def test_listar_e_obter_reservatorios(client, auth, ativos):
     h = auth("T001")
     body = client.get("/reservatorios", params={"page_size": 1}, headers=h).json()
@@ -285,6 +291,7 @@ def test_nao_existe_delete_de_ativos(client, auth, ativos):
 # ---------------------------------------------------------------------------
 # RF03: situação atual (somente leitura)
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_situacao_atual_ultima_leitura(client, auth, ativos):
     r = client.get(f"/reservatorios/{ativos['tq2']}/situacao-atual", headers=auth("T001"))
     assert r.status_code == 200

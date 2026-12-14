@@ -2,6 +2,7 @@
 O trigger trg_alerta_nivel_reservatorio do MySQL NÃO existe no SQLite: os testes não
 dependem dele (a API não grava telemetria nem alarmes)."""
 
+import functools
 import os
 import secrets
 
@@ -30,6 +31,13 @@ from app.security import create_access_token, hash_password  # noqa: E402
 SENHA_TESTE = "senha-de-teste-123"  # valor fictício, só para os testes
 
 
+@functools.cache
+def _hash_senha_teste() -> str:
+    """bcrypt do seed calculado UMA vez por execução (T04-S3-B): era ~0,2 s por teste e
+    dominava o tempo da suíte. O login continua pagando o bcrypt de verificação normalmente."""
+    return hash_password(SENHA_TESTE)
+
+
 def _usuario(perfil: Perfil, matricula: str, email: str, senha_hash: str, **extra) -> Usuario:
     return Usuario(
         perfil_id=perfil.id_perfil,
@@ -52,7 +60,7 @@ def session_factory():
     Base.metadata.create_all(engine)
     TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
-    senha_hash = hash_password(SENHA_TESTE)
+    senha_hash = _hash_senha_teste()
     with TestingSession() as s:
         # Seeds de perfil: SOMENTE aqui, no SQLite em memória dos testes.
         perfis = {p: Perfil(nome_perfil=p.value) for p in PerfilNome}

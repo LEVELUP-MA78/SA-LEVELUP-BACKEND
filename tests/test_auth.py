@@ -5,6 +5,7 @@ from tests.conftest import login
 
 
 @pytest.mark.parametrize("identificador", ["gerente@teste.local", "GERENTE@teste.local", "G001"])
+@pytest.mark.essenciais
 def test_login_ok_por_email_ou_matricula(client, identificador):
     r = login(client, identificador)
     assert r.status_code == 200
@@ -20,10 +21,12 @@ def test_login_ok_por_email_ou_matricula(client, identificador):
     assert payload["exp"] - payload["iat"] == 15 * 60
 
 
+@pytest.mark.essenciais
 def test_login_senha_errada_401(client):
     assert login(client, "gerente@teste.local", "senha-errada-999").status_code == 401
 
 
+@pytest.mark.essenciais
 def test_login_inexistente_401_mesma_resposta(client):
     senha_errada = login(client, "gerente@teste.local", "senha-errada-999")
     email_inexistente = login(client, "ninguem@teste.local")
@@ -35,5 +38,6 @@ def test_login_inexistente_401_mesma_resposta(client):
 
 
 @pytest.mark.parametrize("identificador", ["inativo@teste.local", "ativo-nulo@teste.local"])
+@pytest.mark.essenciais
 def test_login_usuario_inativo_ou_ativo_nulo_401(client, identificador):
     assert login(client, identificador).status_code == 401

@@ -100,6 +100,7 @@ def _assert_evento_completo(e: dict) -> None:
     assert e["ip"] == "testclient"
 
 
+@pytest.mark.essenciais
 def test_toda_escrita_tem_caso_de_auditoria(session_factory, cenario):  # noqa: F811
     """Escrita nova sem caso aqui quebra o teste: decida a ação de auditoria dela."""
     for rota in ESCRITAS:
@@ -107,6 +108,7 @@ def test_toda_escrita_tem_caso_de_auditoria(session_factory, cenario):  # noqa: 
 
 
 @pytest.mark.parametrize(("metodo", "caminho"), ESCRITAS)
+@pytest.mark.essenciais
 def test_escrita_com_sucesso_gera_registro_da_rota(client, auth, session_factory, cenario, audit_log, metodo, caminho):  # noqa: F811
     rota = (metodo, caminho)
     quem, id_caminho, acao, alvo = _caso(rota, session_factory, cenario)
@@ -136,6 +138,7 @@ ENTIDADE_DO_RECURSO = {
 
 
 @pytest.mark.parametrize(("metodo", "caminho"), ESCRITAS)
+@pytest.mark.essenciais
 def test_escrita_sem_token_gera_registro_de_rejeicao(client, audit_log, metodo, caminho):  # noqa: F811
     chamar(client, metodo, preencher(caminho, 1), corpo={})
     [e] = eventos(audit_log)
@@ -149,6 +152,7 @@ def test_escrita_sem_token_gera_registro_de_rejeicao(client, audit_log, metodo, 
     assert e["rota"] == f"{metodo} {preencher(caminho, 1)}"
 
 
+@pytest.mark.essenciais
 def test_todo_recurso_da_api_tem_entidade_na_auditoria():
     """Rota nova num recurso novo sem entrada em ENTIDADE_POR_RECURSO quebra o teste."""
     for _, caminho in rotas_api():
@@ -247,6 +251,7 @@ def test_erro_500_gera_registro_e_resposta_generica(session_factory, auth, cenar
         ("inativo@teste.local", SENHA_TESTE, "usuario_inativo", "I001", "i***@teste.local"),
     ],
 )
+@pytest.mark.essenciais
 def test_login_gera_registro(client, cenario, audit_log, identificador, senha, resultado, matricula, mascarado):  # noqa: F811
     login(client, identificador, senha)
     [e] = eventos(audit_log)
@@ -271,6 +276,7 @@ def test_login_bloqueado_e_invalido_registram(client, audit_log):
 # ---------------------------------------------------------------------------
 # Nenhum segredo nem dado pessoal em claro no log
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_auditoria_sem_segredos_nem_dados_pessoais(client, auth, cenario, audit_log):  # noqa: F811
     token = login(client, "gerente@teste.local").json()["access_token"]
     cabecalho = {"Authorization": f"Bearer {token}"}

@@ -49,6 +49,7 @@ def test_mascarar_matricula(entrada, saida):
     assert mascarar_matricula(entrada) == saida
 
 
+@pytest.mark.essenciais
 def test_mascarar_login_escolhe_pelo_formato():
     assert mascarar_login("gerente@teste.local") == "g***@teste.local"
     assert mascarar_login(" G001 ") == "G***1"
@@ -94,6 +95,7 @@ def _sem_segredos(r, permitidas=frozenset()):
 
 
 @pytest.mark.parametrize("caminho", LEITURAS)
+@pytest.mark.essenciais
 def test_toda_leitura_sem_segredos(client, auth, objetos, caminho):
     url = re.sub(r"\{([^}]+)\}", lambda m: str(objetos[m.group(1)]), caminho)
     _sem_segredos(client.get(url, params=PARAMS.get(caminho), headers=auth("G001")))
@@ -127,6 +129,7 @@ def test_erros_sem_segredos(client, auth):
         ("/auth/login", {"login": "G001", "password": "abc12"}, "abc12"),
     ],
 )
+@pytest.mark.essenciais
 def test_422_nao_ecoa_o_valor_enviado(client, auth, caminho, corpo, segredo):
     """O 422 padrão do FastAPI devolve o campo 'input' com o valor recusado: uma senha
     curta/longa voltava na resposta. O handler de validação remove o 'input'."""
@@ -183,6 +186,7 @@ def test_openapi_campos_de_senha_sao_so_de_entrada():
 # ---------------------------------------------------------------------------
 # Erro 500: mensagem genérica; detalhe só no log interno
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_500_generico_sem_stack_sql_nem_caminho(session_factory, auth, monkeypatch, caplog):
     segredo = "SELECT senha_hash FROM usuarios WHERE email_usuario='x' -- C:\\app\\routers\\setores.py"
 

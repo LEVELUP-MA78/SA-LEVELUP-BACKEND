@@ -22,12 +22,14 @@ def _tem_cabecalhos(r) -> None:
         assert r.headers.get(nome) == valor, (r.request.method, r.request.url.path, r.status_code, nome)
 
 
+@pytest.mark.essenciais
 def test_valores_esperados():
     """Escrito à mão: mudar ou tirar um cabeçalho em app/cabecalhos_seguranca.py quebra aqui."""
     assert {k.lower(): v for k, v in CABECALHOS_SEGURANCA.items()} == ESPERADOS
 
 
 @pytest.mark.parametrize(("metodo", "caminho"), rotas_api())
+@pytest.mark.essenciais
 def test_toda_rota_responde_com_cabecalhos_sem_token(client, metodo, caminho):
     r = chamar(client, metodo, preencher(caminho, 1), corpo={})
     _tem_cabecalhos(r)
@@ -52,6 +54,7 @@ def test_proibido_403_tambem_tem_cabecalhos(client, auth):
     ("senha", "status"),
     [("senha-de-teste-123", 200), ("senha-errada-999", 401)],
 )
+@pytest.mark.essenciais
 def test_login_sem_cache(client, senha, status):
     r = login(client, "G001", senha)
     assert r.status_code == status
@@ -86,12 +89,14 @@ def test_caminho_inexistente_e_metodo_errado(client):
     _tem_cabecalhos(r)
 
 
+@pytest.mark.essenciais
 def test_corpo_grande_413_tem_cabecalhos(client, auth):
     r = client.post("/setores", content=b"{" + b" " * (1024 * 1024 + 10) + b"}", headers=auth("G001") | {"Content-Type": "application/json"})
     assert r.status_code == 413
     _tem_cabecalhos(r)
 
 
+@pytest.mark.essenciais
 def test_erro_500_tem_cabecalhos(session_factory, auth, monkeypatch):
     from app.database import get_db
 

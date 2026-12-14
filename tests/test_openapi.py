@@ -36,12 +36,14 @@ def _op(metodo, caminho) -> dict:
     return ESPEC["paths"][caminho][metodo.lower()]
 
 
+@pytest.mark.essenciais
 def test_arquivo_sem_deriva():
     """Falhou? Rode: python scripts/exportar_openapi.py (e revise o diff antes do commit)."""
     assert ARQUIVO.exists(), "docs/openapi.json não existe"
     assert json.loads(ARQUIVO.read_text(encoding="utf-8")) == ESPEC
 
 
+@pytest.mark.essenciais
 def test_toda_rota_da_api_esta_na_especificacao():
     assert set(OPERACOES) == set(MATRIZ) | set(ROTAS_PUBLICAS)
 

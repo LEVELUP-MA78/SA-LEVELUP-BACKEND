@@ -84,6 +84,7 @@ def test_memoria_descarta_chaves_vencidas(relogio, monkeypatch):
 # ---------------------------------------------------------------------------
 # Rota /auth/login
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_login_429_com_retry_after_e_libera_com_o_tempo(client, limitador, relogio):
     for _ in range(3):
         assert login(client, "G001", "senha-errada-999").status_code == 401
@@ -141,6 +142,7 @@ def test_chave_da_conta_independe_do_identificador():
         ["gerente@teste.local", "gerente@teste.local", "G001"],
     ],
 )
+@pytest.mark.essenciais
 def test_email_e_matricula_da_mesma_conta_contam_juntos(client, limitador, sequencia):
     for identificador in sequencia:
         assert login(client, identificador, "senha-errada-999").status_code == 401
@@ -161,6 +163,7 @@ def test_sucesso_por_um_identificador_zera_a_conta(client, limitador):
     assert login(client, "G001").status_code == 200  # sem o reset seriam 4 falhas: 429
 
 
+@pytest.mark.essenciais
 def test_inexistente_bloqueia_com_o_mesmo_numero_de_falhas(client, limitador):
     """O 429 não revela se a conta existe: login inexistente bloqueia na mesma contagem, com
     a mesma resposta e o mesmo cabeçalho que uma conta real."""
@@ -183,6 +186,7 @@ def test_bloqueio_registra_a_conta_no_log_interno(client, limitador, audit_log):
     assert evento["autor_id"] is not None  # a conta fica no log interno; a resposta é genérica
 
 
+@pytest.mark.essenciais
 def test_bloqueado_nao_consulta_senha(client, limitador, monkeypatch):
     for _ in range(3):
         login(client, "G001", "senha-errada-999")

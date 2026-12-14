@@ -231,6 +231,7 @@ def test_atualizar_solicitacao_inexistente_404(client, auth, base):
 # ---------------------------------------------------------------------------
 # Fluxo completo, reprovação e regras do aceite técnico
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_fluxo_completo_ate_concluida(client, auth, base):
     ss = criar_ss(client, auth, base["tq2"], prioridade="Alta")
     assert ss["status"] == "Aberta"
@@ -257,6 +258,7 @@ def test_fluxo_completo_ate_concluida(client, auth, base):
     assert (r.json()["status"], r.json()["aprovador_id"]) == ("Concluída", base["S001"])
 
 
+@pytest.mark.essenciais
 def test_reprovacao_volta_para_em_execucao(client, auth, base):
     ss, _ = ss_aguardando_validacao(client, auth, base)
     r = validar(client, auth, ss["id"], False, quem="C001", observacao="Refazer o aperto")
@@ -271,6 +273,7 @@ def test_reprovacao_volta_para_em_execucao(client, auth, base):
     assert oss["total"] == 2
 
 
+@pytest.mark.essenciais
 def test_executor_nao_valida_a_propria_os(client, auth, base, session_factory):
     ss, _ = ss_aguardando_validacao(client, auth, base)
     # O técnico que executou passa a Supervisor e tenta aprovar o próprio serviço.
@@ -284,6 +287,7 @@ def test_executor_nao_valida_a_propria_os(client, auth, base, session_factory):
     assert _status(client, auth, ss["id"]) == "Aguardando Validação"
 
 
+@pytest.mark.essenciais
 def test_transicoes_invalidas_409(client, auth, base):
     ss = criar_ss(client, auth, base["tq1"])
     assert validar(client, auth, ss["id"], True).status_code == 409  # Aberta
@@ -321,6 +325,7 @@ def test_aguardando_pecas_sem_rota_fica_parada_409(client, auth, base, session_f
     assert registrar_os(client, auth, ss["id"]).status_code == 409
 
 
+@pytest.mark.essenciais
 def test_so_o_tecnico_responsavel_inicia_e_registra(client, auth, base):
     ss = criar_ss(client, auth, base["tq1"])
     atribuir(client, auth, ss["id"], base["T001"])
@@ -392,6 +397,7 @@ def test_validar_corpo_invalido_422(client, auth, base):
 # ---------------------------------------------------------------------------
 # Visibilidade, paginação e filtros
 # ---------------------------------------------------------------------------
+@pytest.mark.essenciais
 def test_tecnico_ve_so_o_que_e_dele(client, auth, base):
     minha, minha_os = ss_aguardando_validacao(client, auth, base, tecnico="T001")
     outra, outra_os = ss_aguardando_validacao(client, auth, base, tecnico="T002")
