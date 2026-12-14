@@ -1,6 +1,6 @@
 """Schemas Pydantic de entrada e saída (nomes de campo no estilo do OpenAPI inicial)."""
 
-from datetime import datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, ClassVar, Generic, Literal, TypeVar
 
@@ -14,7 +14,21 @@ from pydantic import (
     model_validator,
 )
 
-from app.models import STATUS_OPERACIONAL, TURNOS, Reservatorio, Usuario
+from app.models import (
+    FREQUENCIAS,
+    PRIORIDADES,
+    STATUS_OPERACIONAL,
+    STATUS_SS,
+    TIPOS_MANUTENCAO_OS,
+    TIPOS_MANUTENCAO_SS,
+    TURNOS,
+    OrdemServico,
+    Perfil,
+    PlanoManutencaoPreventiva,
+    Reservatorio,
+    SolicitacaoServico,
+    Usuario,
+)
 
 
 class Health(BaseModel):
@@ -259,3 +273,213 @@ class SituacaoAtualOut(BaseModel):
     nome_reservatorio: str
     status_operacional: str | None
     leitura: LeituraAtualOut | None  # null quando ainda não há leitura
+
+
+# ---------------------------------------------------------------------------
+# Perfis (lacuna da S2-A)
+# ---------------------------------------------------------------------------
+class PerfilOut(BaseModel):
+    id_perfil: int
+    nome_perfil: str
+    descricao_perfil: str | None
+
+    @classmethod
+    def de(cls, p: Perfil) -> "PerfilOut":
+        return cls(id_perfil=p.id_perfil, nome_perfil=p.nome_perfil, descricao_perfil=p.descricao_perfil)
+
+
+# ---------------------------------------------------------------------------
+# Solicitações de serviço e OS (RF02, RF13). solicitante_id, tecnico_executor_id e
+# aprovador_id vêm SEMPRE do usuário autenticado: não existem nos corpos de entrada.
+# ---------------------------------------------------------------------------
+Prioridade = Literal[PRIORIDADES]
+TipoManutencaoSS = Literal[TIPOS_MANUTENCAO_SS]
+TipoManutencaoOS = Literal[TIPOS_MANUTENCAO_OS]
+StatusSS = Literal[STATUS_SS]
+
+
+class SolicitacaoCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reservatorio_id: int = Field(ge=1)
+    descricao_problema: _texto(1, 5000)
+    prioridade: Prioridade = "Média"
+    tipo_manutencao: TipoManutencaoSS = "Corretiva"  # DEFAULT do schema
+
+
+class SolicitacaoUpdate(_AtualizacaoParcial):
+    descricao_problema: _texto(1, 5000) | None = None
+    prioridade: Prioridade | None = None
+    tipo_manutencao: TipoManutencaoSS | None = None
+
+
+class AtribuirTecnico(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tecnico_responsavel_id: int = Field(ge=1)
+
+
+class ValidacaoSolicitacao(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    aprovado: bool
+    # PONTO EM ABERTO: o schema não tem coluna para a observação; ela é aceita e não é gravada.
+    observacao: str | None = Field(default=None, max_length=500)
+
+
+class SolicitacaoOut(BaseModel):
+    id: int
+    reservatorio_id: int
+    solicitante_id: int
+    tecnico_responsavel_id: int | None
+    aprovador_id: int | None
+    descricao_problema: str
+    prioridade: str | None
+    tipo_manutencao: str | None
+    status: str | None
+    criado_em: datetime | None
+    atualizado_em: datetime | None
+
+    @classmethod
+    def de(cls, ss: SolicitacaoServico) -> "SolicitacaoOut":
+        return cls(
+            id=ss.id_ss,
+            reservatorio_id=ss.reservatorio_id,
+            solicitante_id=ss.solicitante_id,
+            tecnico_responsavel_id=ss.tecnico_responsavel_id,
+            aprovador_id=ss.aprovador_id,
+            descricao_problema=ss.descricao_problema,
+            prioridade=ss.prioridade,
+            tipo_manutencao=ss.tipo_manutencao,
+            status=ss.status,
+            criado_em=ss.criado_em,
+            atualizado_em=ss.atualizado_em,
+        )
+
+
+class OrdemServicoCreate(BaseModel):
+    """reservatorio_id é herdado da solicitação; tecnico_executor_id é o usuário autenticado."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tipo_manutencao: TipoManutencaoOS
+    descricao_execucao: _texto(1, 5000)
+    pecas_utilizadas: str | None = Field(default=None, max_length=5000)  # só texto (sem baixa de estoque)
+    data_execucao: date
+    hora_inicio: time
+    hora_fim: time
+
+    @model_validator(mode="after")
+    def _fim_depois_do_inicio(self):
+        # Turno que vira a meia-noite não cabe em uma OS (PONTO EM ABERTO).
+        if self.hora_fim < self.hora_inicio:
+            raise ValueError("hora_fim deve ser maior ou igual a hora_inicio.")
+        return self
+
+
+class OrdemServicoOut(BaseModel):
+    id: int
+    solicitacao_id: int
+    reservatorio_id: int
+    tecnico_executor_id: int
+    tipo_manutencao: str
+    descricao_execucao: str
+    pecas_utilizadas: str | None
+    data_execucao: date
+    hora_inicio: time
+    hora_fim: time
+    criado_em: datetime | None
+
+    @classmethod
+    def de(cls, os_: OrdemServico) -> "OrdemServicoOut":
+        return cls(
+            id=os_.id_os,
+            solicitacao_id=os_.solicitacao_id,
+            reservatorio_id=os_.reservatorio_id,
+            tecnico_executor_id=os_.tecnico_executor_id,
+            tipo_manutencao=os_.tipo_manutencao,
+            descricao_execucao=os_.descricao_execucao,
+            pecas_utilizadas=os_.pecas_utilizadas,
+            data_execucao=os_.data_execucao,
+            hora_inicio=os_.hora_inicio,
+            hora_fim=os_.hora_fim,
+            criado_em=os_.criado_em,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Plano de manutenção preventiva (RF05). 'Atrasada' é calculado: não pode ser gravado.
+# ---------------------------------------------------------------------------
+Frequencia = Literal[FREQUENCIAS]
+StatusPMP = Literal["Agendada", "Em Execução", "Concluída", "Atrasada"]
+# Concluída gravada = plano encerrado (sai do calendário). PROPOSTA.
+StatusPMPGravavel = Literal["Agendada", "Em Execução", "Concluída"]
+
+
+class PreventivaCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reservatorio_id: int = Field(ge=1)
+    codigo_pmp: _texto(1, 50)
+    titulo_atividade: _texto(1, 100)
+    descricao_atividade: str | None = None
+    frequencia: Frequencia
+    data_proxima_execucao: date
+    tecnico_responsavel_id: int | None = Field(default=None, ge=1)
+
+
+class PreventivaUpdate(_AtualizacaoParcial):
+    _NULAVEIS: ClassVar[frozenset[str]] = frozenset({"descricao_atividade", "tecnico_responsavel_id"})
+
+    reservatorio_id: int | None = Field(default=None, ge=1)
+    codigo_pmp: _texto(1, 50) | None = None
+    titulo_atividade: _texto(1, 100) | None = None
+    descricao_atividade: str | None = None
+    frequencia: Frequencia | None = None
+    data_proxima_execucao: date | None = None
+    tecnico_responsavel_id: int | None = Field(default=None, ge=1)
+    status: StatusPMPGravavel | None = None
+
+
+class PreventivaOut(BaseModel):
+    id: int
+    reservatorio_id: int
+    tecnico_responsavel_id: int | None
+    codigo_pmp: str
+    titulo_atividade: str
+    descricao_atividade: str | None
+    frequencia: str
+    data_proxima_execucao: date
+    status: str  # status efetivo (Atrasada calculada na leitura)
+
+    @classmethod
+    def de(cls, p: PlanoManutencaoPreventiva, status: str) -> "PreventivaOut":
+        return cls(
+            id=p.id_pmp,
+            reservatorio_id=p.reservatorio_id,
+            tecnico_responsavel_id=p.tecnico_responsavel_id,
+            codigo_pmp=p.codigo_pmp,
+            titulo_atividade=p.titulo_atividade,
+            descricao_atividade=p.descricao_atividade,
+            frequencia=p.frequencia,
+            data_proxima_execucao=p.data_proxima_execucao,
+            status=status,
+        )
+
+
+class OcorrenciaCalendario(BaseModel):
+    data: date
+    preventiva_id: int
+    codigo_pmp: str
+    titulo_atividade: str
+    reservatorio_id: int
+    tecnico_responsavel_id: int | None
+    frequencia: str
+    status_plano: str  # status efetivo do plano
+    atrasada: bool  # só a ocorrência pendente (a data_proxima_execucao) pode estar atrasada
+
+
+class Calendario(BaseModel):
+    inicio: date
+    fim: date
+    items: list[OcorrenciaCalendario]
