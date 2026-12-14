@@ -1,4 +1,6 @@
-"""Fixtures: SQLite em memória por teste. Nunca conecta ao banco real (Aiven)."""
+"""Fixtures: SQLite em memória por teste. Nunca conecta ao banco real (Aiven).
+O trigger trg_alerta_nivel_reservatorio do MySQL NÃO existe no SQLite: os testes não
+dependem dele (a API não grava telemetria nem alarmes)."""
 
 import os
 import secrets
@@ -12,14 +14,14 @@ os.environ["JWT_EXPIRE_MINUTES"] = "15"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine, null  # noqa: E402
+from sqlalchemy import create_engine, null, select  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app.database import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Perfil, PerfilNome, Usuario  # noqa: E402
-from app.security import hash_password  # noqa: E402
+from app.security import create_access_token, hash_password  # noqa: E402
 
 SENHA_TESTE = "senha-de-teste-123"  # valor fictício, só para os testes
 
@@ -37,7 +39,7 @@ def _usuario(perfil: Perfil, matricula: str, email: str, senha_hash: str, **extr
 
 
 @pytest.fixture
-def client():
+def session_factory():
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -59,19 +61,40 @@ def client():
                 _usuario(perfis[PerfilNome.GERENTE], "I001", "inativo@teste.local", senha_hash, ativo=False),
                 # null() grava NULL de fato (com None o ORM aplicaria o default=True).
                 _usuario(perfis[PerfilNome.GERENTE], "N001", "ativo-nulo@teste.local", senha_hash, ativo=null()),
+                _usuario(perfis[PerfilNome.COORDENADOR], "C001", "coordenador@teste.local", senha_hash),
+                _usuario(perfis[PerfilNome.SUPERVISOR], "S001", "supervisor@teste.local", senha_hash),
             ]
         )
         s.commit()
 
+    yield TestingSession
+    engine.dispose()
+
+
+@pytest.fixture
+def client(session_factory):
     def _override_get_db():
-        with TestingSession() as session:
+        with session_factory() as session:
             yield session
 
     app.dependency_overrides[get_db] = _override_get_db
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
-    engine.dispose()
+
+
+@pytest.fixture
+def auth(session_factory):
+    """auth("G001") -> cabeçalho Bearer do usuário semeado. Emite o JWT direto (o login
+    já é testado em test_auth.py), para não pagar o bcrypt do login em cada teste."""
+
+    def _auth(matricula: str) -> dict:
+        with session_factory() as s:
+            u = s.scalar(select(Usuario).where(Usuario.matricula == matricula))
+            token, _ = create_access_token(u.id_usuario, u.perfil.nome_perfil)
+        return bearer(token)
+
+    return _auth
 
 
 def login(client: TestClient, identificador: str, password: str = SENHA_TESTE):

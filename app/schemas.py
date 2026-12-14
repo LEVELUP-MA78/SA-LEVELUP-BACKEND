@@ -1,8 +1,20 @@
 """Schemas Pydantic de entrada e saída (nomes de campo no estilo do OpenAPI inicial)."""
 
-from typing import Literal
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, ClassVar, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from app.models import STATUS_OPERACIONAL, TURNOS, Reservatorio, Usuario
 
 
 class Health(BaseModel):
@@ -30,3 +42,220 @@ class TokenResponse(BaseModel):
     token_type: Literal["bearer"] = "bearer"
     expires_in: int
     user: UserOut
+
+
+# ---------------------------------------------------------------------------
+# Comuns (T04-S2-A)
+# ---------------------------------------------------------------------------
+T = TypeVar("T")
+
+
+class Pagina(BaseModel, Generic[T]):
+    """PageMeta + items, como no OpenAPI inicial."""
+
+    page: int
+    page_size: int
+    total: int
+    items: list[T]
+
+
+def _texto(min_length: int, max_length: int):
+    return Annotated[str, StringConstraints(strip_whitespace=True, min_length=min_length, max_length=max_length)]
+
+
+# Validação simples (sem dependência nova): algo@dominio.tld. Gravado em minúsculas,
+# porque o login compara o e-mail em minúsculas.
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, to_lower=True, max_length=100, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    ),
+]
+Turno = Literal[TURNOS]
+StatusOperacional = Literal[STATUS_OPERACIONAL]
+Percentual = Annotated[int, Field(ge=0, le=100)]
+# DECIMAL(10,2) > 0. Exposto como número no JSON (o Pydantic serializaria Decimal como string).
+Capacidade = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
+DecimalNumero = Annotated[Decimal, PlainSerializer(float, return_type=float)]
+
+
+def _senha_valida(senha: str) -> str:
+    # O bcrypt só aceita até 72 bytes; acima disso o hash recusaria a senha.
+    if len(senha.encode("utf-8")) > 72:
+        raise ValueError("A senha deve ter no máximo 72 bytes.")
+    return senha
+
+
+class _AtualizacaoParcial(BaseModel):
+    """PATCH: pelo menos um campo, e nenhum campo enviado como null (exceto os de _NULAVEIS)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def _ao_menos_um_campo_sem_nulos(self):
+        if not self.model_fields_set:
+            raise ValueError("Informe ao menos um campo para atualizar.")
+        nulos = sorted(
+            f for f in self.model_fields_set if getattr(self, f) is None and f not in self._NULAVEIS
+        )
+        if nulos:
+            raise ValueError(f"Campos que não aceitam null: {', '.join(nulos)}.")
+        return self
+
+    _NULAVEIS: ClassVar[frozenset[str]] = frozenset()
+
+
+# ---------------------------------------------------------------------------
+# Usuários (RF06-RF09). senha_hash nunca sai da API.
+# ---------------------------------------------------------------------------
+class UsuarioCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    perfil_id: int = Field(ge=1)
+    matricula: _texto(1, 20)
+    nome_usuario: _texto(3, 100)
+    cargo: _texto(1, 60)
+    turno: Turno = "Administrativo"
+    email_usuario: Email
+    senha: str = Field(min_length=8)
+
+    _validar_senha = field_validator("senha")(_senha_valida)
+
+
+class UsuarioUpdate(_AtualizacaoParcial):
+    perfil_id: int | None = Field(default=None, ge=1)
+    nome_usuario: _texto(3, 100) | None = None
+    cargo: _texto(1, 60) | None = None
+    turno: Turno | None = None
+    email_usuario: Email | None = None
+    senha: str | None = Field(default=None, min_length=8)  # redefinição de senha
+    ativo: bool | None = None  # false = inativação (RF07); não existe DELETE
+
+    _validar_senha = field_validator("senha")(lambda v: v if v is None else _senha_valida(v))
+
+
+class UsuarioOut(BaseModel):
+    id: int
+    perfil_id: int
+    perfil_nome: str
+    matricula: str
+    nome_usuario: str
+    cargo: str
+    turno: str | None
+    email_usuario: str
+    ativo: bool  # NULL no banco é exposto como false
+    criado_em: datetime | None
+
+    @classmethod
+    def de(cls, u: Usuario) -> "UsuarioOut":
+        return cls(
+            id=u.id_usuario,
+            perfil_id=u.perfil_id,
+            perfil_nome=u.perfil.nome_perfil,
+            matricula=u.matricula,
+            nome_usuario=u.nome_usuario,
+            cargo=u.cargo,
+            turno=u.turno,
+            email_usuario=u.email_usuario,
+            ativo=bool(u.ativo),
+            criado_em=u.criado_em,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Setores (setores_planta)
+# ---------------------------------------------------------------------------
+class SetorCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nome_setor: _texto(1, 100)
+    descricao_setor: str | None = None
+
+
+class SetorUpdate(_AtualizacaoParcial):
+    _NULAVEIS: ClassVar[frozenset[str]] = frozenset({"descricao_setor"})
+
+    nome_setor: _texto(1, 100) | None = None
+    descricao_setor: str | None = None
+
+
+class SetorOut(BaseModel):
+    id: int
+    nome_setor: str
+    descricao_setor: str | None
+
+
+# ---------------------------------------------------------------------------
+# Reservatórios (RF01). Inativação provisória: status_operacional = 'Parado'.
+# ---------------------------------------------------------------------------
+class ReservatorioCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    setor_id: int = Field(ge=1)
+    tag_ativo: _texto(1, 20)
+    nome_reservatorio: _texto(1, 100)
+    capacidade_maxima_litros: Capacidade = Decimal("8500.00")
+    nivel_alerta_minimo_pct: Percentual = 30
+    nivel_alerta_maximo_pct: Percentual = 90
+    status_operacional: StatusOperacional = "Operando"
+
+    @model_validator(mode="after")
+    def _minimo_menor_que_maximo(self):
+        if self.nivel_alerta_minimo_pct >= self.nivel_alerta_maximo_pct:
+            raise ValueError("nivel_alerta_minimo_pct deve ser menor que nivel_alerta_maximo_pct.")
+        return self
+
+
+class ReservatorioUpdate(_AtualizacaoParcial):
+    # A regra mínimo < máximo é conferida na rota, combinando com os valores já gravados.
+    setor_id: int | None = Field(default=None, ge=1)
+    tag_ativo: _texto(1, 20) | None = None
+    nome_reservatorio: _texto(1, 100) | None = None
+    capacidade_maxima_litros: Capacidade | None = None
+    nivel_alerta_minimo_pct: Percentual | None = None
+    nivel_alerta_maximo_pct: Percentual | None = None
+    status_operacional: StatusOperacional | None = None
+
+
+class ReservatorioOut(BaseModel):
+    id: int
+    setor_id: int
+    tag_ativo: str
+    nome_reservatorio: str
+    capacidade_maxima_litros: DecimalNumero
+    nivel_alerta_minimo_pct: int
+    nivel_alerta_maximo_pct: int
+    status_operacional: str | None
+    ultima_atualizacao: datetime | None
+
+    @classmethod
+    def de(cls, r: Reservatorio) -> "ReservatorioOut":
+        return cls(
+            id=r.id_reservatorio,
+            setor_id=r.setor_id,
+            tag_ativo=r.tag_ativo,
+            nome_reservatorio=r.nome_reservatorio,
+            capacidade_maxima_litros=r.capacidade_maxima_litros,
+            nivel_alerta_minimo_pct=r.nivel_alerta_minimo_pct,
+            nivel_alerta_maximo_pct=r.nivel_alerta_maximo_pct,
+            status_operacional=r.status_operacional,
+            ultima_atualizacao=r.ultima_atualizacao,
+        )
+
+
+# ---------------------------------------------------------------------------
+# RF03: situação atual (somente leitura de leituras_telemetria, dados SIMULADOS)
+# ---------------------------------------------------------------------------
+class LeituraAtualOut(BaseModel):
+    nivel_percentual: int
+    vazao: DecimalNumero
+    estado: int
+    registrado_em: datetime | None
+
+
+class SituacaoAtualOut(BaseModel):
+    reservatorio_id: int
+    tag_ativo: str
+    nome_reservatorio: str
+    status_operacional: str | None
+    leitura: LeituraAtualOut | None  # null quando ainda não há leitura
