@@ -16,7 +16,7 @@ Branch descartável `scratch/validar-pilha`, criada a partir da `origin/main` (`
 | 3 | #6 S2-A | `bbac343` | não | 111 passaram | não existe ainda |
 | 4 | #8 S2-B | `cfe7f9c` | não | 224 passaram | não existe ainda |
 | 5 | #10 S3-A | `4e44aeb` | não | 934 passaram | em dia |
-| 6 | novo S3-B | branch `feature/T04-S3-B-congelar-api` (tag `api-1.0.0-rc1`) | não | todos passaram (contagem no relatório da etapa) | em dia |
+| 6 | novo S3-B | branch `feature/T04-S3-B-congelar-api` (tag `api-1.0.0-rc1`) | não | 1042 passaram | em dia |
 
 **Ponto de atenção (lacuna c1):** a pilha **não é linear**. A S1-B partiu de `fb2941f`, o primeiro commit da S1-A, e não da ponta `a240657`. O merge funciona sem conflito, mas a árvore final difere da branch S3-B em três arquivos de documentação que só o `a240657` traz: `docs/openapi-inicial.yaml` (proposta 0.2.0), `docs/T04-S1-A-inventario.md` (reconciliado com o schema MySQL) e `docs/schema-mysql.sql`. Ou seja, depois do merge do #2, a `main` terá a versão reconciliada desses documentos, que os PRs #4 a S3-B nunca "viram". Nada de código é afetado, e o aviso no topo do `openapi-inicial.yaml` continua lá (o merge preserva a edição da S3-A). Só a comparação da seção 6 da S3-A passa a se referir a uma versão anterior. O `docs/HANDOFF-FRONTEND.md`, seção 9, compara o vigente com as duas versões. **Não reescrever histórico para "consertar" isso.**
 

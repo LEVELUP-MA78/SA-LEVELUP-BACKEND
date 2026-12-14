@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app import __version__
+from app import API_VERSION
 from app.auditoria import MiddlewareAuditoria
 from app.cabecalhos_seguranca import MiddlewareCabecalhosSeguranca
 from app.config import docs_habilitada, get_cors_origens, validar_configuracao
@@ -70,8 +70,9 @@ DESCRICAO = """Dados SIMULADOS (CLP simulado no CODESYS). A API não envia coman
   valor enviado); 500 sempre com mensagem genérica.
 - Cabeçalhos de segurança em toda resposta (X-Content-Type-Options, X-Frame-Options,
   Referrer-Policy) e Cache-Control: no-store no login e nas respostas autenticadas.
-- Contrato vigente: este documento (docs/openapi.json). O docs/openapi-inicial.yaml é o
-  contrato INICIAL da T04-S1-A, mantido só como histórico."""
+- Contrato vigente: este documento (docs/openapi.json), versão CONGELADA 1.0.0-rc1 (ver
+  docs/CONGELAMENTO-API.md). O docs/openapi-inicial.yaml é o contrato INICIAL da T04-S1-A,
+  mantido só como histórico."""
 
 TAGS = [
     {"name": "health", "description": "Verificação de disponibilidade (pública)."},
@@ -103,7 +104,7 @@ def criar_app() -> FastAPI:
     docs = docs_habilitada()
     nova = _AppComCabecalhos(
         title="THAF - API de Manutenção",
-        version=__version__,
+        version=API_VERSION,
         description=DESCRICAO,
         openapi_tags=TAGS,
         max_body_size=TAMANHO_MAXIMO_CORPO,

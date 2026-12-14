@@ -8,9 +8,9 @@ Na raiz do repositório, com o `.venv` já criado (`python -m venv .venv` e `.ve
 
 | O quê | Comando | Quantidade / tempo (Windows, Python 3.14) |
 |---|---|---|
-| Suíte completa | `.venv/Scripts/python -m pytest -q` | 1037 testes, cerca de 1 min |
-| Só os essenciais | `.venv/Scripts/python -m pytest -q -m essenciais` | 359 testes, cerca de 30 s |
-| Tudo menos os essenciais | `.venv/Scripts/python -m pytest -q -m "not essenciais"` | o restante |
+| Suíte completa | `.venv/Scripts/python -m pytest -q` | 1042 testes, cerca de 1 min |
+| Só os essenciais | `.venv/Scripts/python -m pytest -q -m essenciais` | 364 testes, cerca de 30 s |
+| Tudo menos os essenciais | `.venv/Scripts/python -m pytest -q -m "not essenciais"` | 678 testes |
 | Listar os essenciais sem rodar | `.venv/Scripts/python -m pytest -m essenciais --collect-only -q` | |
 | Um arquivo | `.venv/Scripts/python -m pytest -q tests/test_limite_login.py` | |
 | Um teste | `.venv/Scripts/python -m pytest -q "tests/test_auth.py::test_login_senha_errada_401"` | |
@@ -65,6 +65,14 @@ Critério: o mínimo que, se quebrar, compromete o aceite da T04 ("versão está
 
 ## Teste de sanidade (os testes pegam regressão?)
 
-Feito na T04-S3-B, antes do commit final: duas regras novas foram quebradas de propósito e os testes novos falharam; depois as quebras foram desfeitas (o `git diff` voltou a mostrar só o trabalho real). O resultado está no relatório da etapa e em `docs/CONGELAMENTO-API.md`.
+Feito na T04-S3-B, antes do commit final, com três regras novas quebradas de propósito, uma de cada vez:
+
+| Quebra | `pytest -m essenciais` | Arquivo do teste |
+|---|---|---|
+| Sem cabeçalhos de segurança (`build_middleware_stack` sem o `MiddlewareCabecalhosSeguranca`) | 38 falharam | `test_cabecalhos_seguranca.py`: 47 falharam |
+| Sem teto do JWT (`maximo=` removido) | 4 falharam | `test_config_seguranca.py`: 4 falharam |
+| Limite de login de volta por identificador (`chave_login` ignorando a conta) | 3 falharam | `test_limite_login.py`: 7 falharam |
+
+As quebras foram desfeitas em seguida: o `git diff` ficou vazio.
 
 Para repetir: em `app/main.py`, troque `return MiddlewareCabecalhosSeguranca(super().build_middleware_stack())` por `return super().build_middleware_stack()` (ou tire o `maximo=` de `get_jwt_expire_minutes` em `app/config.py`) e rode `pytest -q -m essenciais`: deve falhar. Desfaça com `git checkout -- app/`.

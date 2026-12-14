@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "THAF - API de Manutenção",
-    "description": "Dados SIMULADOS (CLP simulado no CODESYS). A API não envia comandos físicos.\n\n- Autenticação: POST /auth/login devolve um JWT; as demais rotas (exceto /health) exigem\n  `Authorization: Bearer <token>`. Sem token ou com token inválido: 401.\n- Autorização: o perfil é lido do banco a cada requisição; perfil sem permissão: 403.\n  Usuário inativado perde o acesso na hora, mesmo com token ainda válido.\n- Erros: corpo `{\"detail\": \"...\"}`; validação 422 no formato padrão do FastAPI (sem ecoar o\n  valor enviado); 500 sempre com mensagem genérica.\n- Cabeçalhos de segurança em toda resposta (X-Content-Type-Options, X-Frame-Options,\n  Referrer-Policy) e Cache-Control: no-store no login e nas respostas autenticadas.\n- Contrato vigente: este documento (docs/openapi.json). O docs/openapi-inicial.yaml é o\n  contrato INICIAL da T04-S1-A, mantido só como histórico.",
-    "version": "0.1.0"
+    "description": "Dados SIMULADOS (CLP simulado no CODESYS). A API não envia comandos físicos.\n\n- Autenticação: POST /auth/login devolve um JWT; as demais rotas (exceto /health) exigem\n  `Authorization: Bearer <token>`. Sem token ou com token inválido: 401.\n- Autorização: o perfil é lido do banco a cada requisição; perfil sem permissão: 403.\n  Usuário inativado perde o acesso na hora, mesmo com token ainda válido.\n- Erros: corpo `{\"detail\": \"...\"}`; validação 422 no formato padrão do FastAPI (sem ecoar o\n  valor enviado); 500 sempre com mensagem genérica.\n- Cabeçalhos de segurança em toda resposta (X-Content-Type-Options, X-Frame-Options,\n  Referrer-Policy) e Cache-Control: no-store no login e nas respostas autenticadas.\n- Contrato vigente: este documento (docs/openapi.json), versão CONGELADA 1.0.0-rc1 (ver\n  docs/CONGELAMENTO-API.md). O docs/openapi-inicial.yaml é o contrato INICIAL da T04-S1-A,\n  mantido só como histórico.",
+    "version": "1.0.0-rc1"
   },
   "paths": {
     "/health": {
