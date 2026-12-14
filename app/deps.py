@@ -3,10 +3,11 @@
 from collections.abc import Callable
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app import auditoria
 from app.database import get_db
 from app.models import PerfilNome, Usuario
 from app.security import decode_access_token
@@ -22,6 +23,7 @@ _NAO_AUTENTICADO = HTTPException(
 
 
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
 ) -> Usuario:
@@ -36,6 +38,7 @@ def get_current_user(
     # Usuário removido ou inativado depois da emissão do token: token deixa de valer.
     if user is None or not user.ativo:
         raise _NAO_AUTENTICADO
+    auditoria.marcar_autor(request, user)  # quem, para o registro de reserva das escritas
     return user
 
 

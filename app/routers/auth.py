@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auditoria import ip_da_requisicao
+from app import auditoria
 from app.database import get_db
 from app.limite_login import LimitadorLogin, chave_login, obter_limitador
 from app.models import Usuario
@@ -31,9 +31,17 @@ def login(
     limitador: LimitadorLogin = Depends(obter_limitador),
 ) -> TokenResponse:
     identificador = body.login.strip()
-    chave = chave_login(identificador, ip_da_requisicao(request))
+    chave = chave_login(identificador, auditoria.ip_da_requisicao(request))
+
+    def registrar(resultado: str, user: Usuario | None = None) -> None:
+        # Resultado detalhado só no log interno; a resposta continua genérica.
+        auditoria.registrar(
+            request, user, "auth.login", "usuario", user.id_usuario if user else None, resultado, login=identificador
+        )
+
     # Antes de consultar o banco: bloqueado não testa senha (nem a certa).
     if (espera := limitador.segundos_para_liberar(chave)) is not None:
+        registrar("bloqueado")
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=MUITAS_TENTATIVAS,
@@ -49,12 +57,16 @@ def login(
     if user is None:
         verify_dummy_password(body.password)  # mesmo custo de bcrypt que um usuário existente
         limitador.registrar_falha(chave)
+        registrar("usuario_inexistente")
         raise _CREDENCIAIS_INVALIDAS
-    if not verify_password(body.password, user.senha_hash) or not user.ativo:
+    senha_ok = verify_password(body.password, user.senha_hash)
+    if not senha_ok or not user.ativo:
         limitador.registrar_falha(chave)
+        registrar("senha_invalida" if not senha_ok else "usuario_inativo", user)
         raise _CREDENCIAIS_INVALIDAS
 
     limitador.limpar(chave)
+    registrar("sucesso", user)
     token, expires_in = create_access_token(user.id_usuario, user.perfil.nome_perfil)
     return TokenResponse(
         access_token=token,

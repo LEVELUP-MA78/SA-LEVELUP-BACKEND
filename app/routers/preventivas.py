@@ -83,7 +83,7 @@ def criar_preventiva(
     hoje: date = Depends(relogio_hoje),
 ) -> PreventivaOut:
     def registrar(resultado: str, alvo_id: int | None = None) -> None:
-        auditoria.registrar(request, autor.id_usuario, "preventiva.criar", "preventiva", alvo_id, resultado)
+        auditoria.registrar(request, autor, "preventiva.criar", "preventiva", alvo_id, resultado)
 
     dados = body.model_dump()
     _validar_referencias(db, dados, registrar)
@@ -194,7 +194,7 @@ def atualizar_preventiva(
 
     def registrar(resultado: str) -> None:
         auditoria.registrar(
-            request, autor.id_usuario, "preventiva.atualizar", "preventiva", id_pmp, resultado, campos=list(dados)
+            request, autor, "preventiva.atualizar", "preventiva", id_pmp, resultado, campos=list(dados)
         )
 
     plano = db.get(Plano, id_pmp)
@@ -228,7 +228,7 @@ def concluir_preventiva(
     calendário; o status volta a Agendada (PROPOSTA)."""
 
     def registrar(resultado: str) -> None:
-        auditoria.registrar(request, user.id_usuario, "preventiva.concluir", "preventiva", id_pmp, resultado)
+        auditoria.registrar(request, user, "preventiva.concluir", "preventiva", id_pmp, resultado)
 
     plano = db.get(Plano, id_pmp, with_for_update=True)
     if plano is None:

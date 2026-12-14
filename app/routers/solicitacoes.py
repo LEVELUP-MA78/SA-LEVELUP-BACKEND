@@ -80,7 +80,7 @@ def _proibido(detail: str) -> HTTPException:
 
 def _auditor(request: Request, autor: Usuario, acao: str, alvo_id: int | None, campos: list[str] | None = None):
     def _registrar(resultado: str, alvo: int | None = alvo_id) -> None:
-        auditoria.registrar(request, autor.id_usuario, acao, "solicitacao_servico", alvo, resultado, campos=campos)
+        auditoria.registrar(request, autor, acao, "solicitacao_servico", alvo, resultado, campos=campos)
 
     return _registrar
 
@@ -250,7 +250,7 @@ def registrar_ordem_servico(
     db.add(os_)
     db.commit()
     db.refresh(os_)
-    auditoria.registrar(request, user.id_usuario, "ordem_servico.registrar", "ordem_servico", os_.id_os, "sucesso")
+    auditoria.registrar(request, user, "ordem_servico.registrar", "ordem_servico", os_.id_os, "sucesso")
     return OrdemServicoOut.de(os_)
 
 

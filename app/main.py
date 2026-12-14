@@ -1,8 +1,14 @@
 """Aplicação FastAPI: registra os routers. Sem endpoints de comando físico."""
 
-from fastapi import FastAPI
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.auditoria import MiddlewareAuditoria
 from app.routers import (
     auth,
     exemplo,
@@ -39,3 +45,25 @@ app.include_router(perfis.router)
 app.include_router(solicitacoes.router)
 app.include_router(ordens_servico.router)
 app.include_router(preventivas.router)
+
+# Toda escrita deixa registro de auditoria, inclusive as recusadas antes da rota (401/403/422).
+app.add_middleware(MiddlewareAuditoria)
+
+ERRO_INTERNO = "Erro interno do servidor."
+_log_erros = logging.getLogger("thaf.erros")
+
+
+@app.exception_handler(RequestValidationError)
+async def erro_de_validacao(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 no formato padrão (loc, msg, type, ctx), SEM o campo 'input': ele ecoava o valor
+    recusado, e uma senha curta ou longa demais voltava na resposta."""
+    erros = [{k: v for k, v in erro.items() if k != "input"} for erro in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(erros)})
+
+
+@app.exception_handler(Exception)
+async def erro_interno(request: Request, exc: Exception) -> JSONResponse:
+    """500 genérico: sem stack trace, SQL nem caminho de arquivo na resposta. O detalhe vai
+    só para o log interno (método e caminho, sem query string nem corpo)."""
+    _log_erros.error("Erro interno em %s %s", request.method, request.url.path, exc_info=exc)
+    return JSONResponse(status_code=500, content={"detail": ERRO_INTERNO})

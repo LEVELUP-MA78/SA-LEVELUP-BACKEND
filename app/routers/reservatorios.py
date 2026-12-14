@@ -61,7 +61,7 @@ def criar_reservatorio(
     autor: Usuario = Depends(_escrita),
 ) -> ReservatorioOut:
     def _registrar(resultado: str, alvo_id: int | None = None) -> None:
-        auditoria.registrar(request, autor.id_usuario, "reservatorio.criar", "reservatorio", alvo_id, resultado)
+        auditoria.registrar(request, autor, "reservatorio.criar", "reservatorio", alvo_id, resultado)
 
     if db.get(SetorPlanta, body.setor_id) is None:
         _registrar("nao_encontrado")
@@ -123,7 +123,7 @@ def atualizar_reservatorio(
 
     def _registrar(resultado: str) -> None:
         auditoria.registrar(
-            request, autor.id_usuario, acao, "reservatorio", id_reservatorio, resultado, campos=list(dados)
+            request, autor, acao, "reservatorio", id_reservatorio, resultado, campos=list(dados)
         )
 
     reservatorio = db.get(Reservatorio, id_reservatorio)

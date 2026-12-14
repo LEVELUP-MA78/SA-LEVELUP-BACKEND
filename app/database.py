@@ -20,6 +20,9 @@ def create_db_engine(**kwargs) -> Engine:
         get_database_url(),
         connect_args={"ssl": {"ca": get_db_ssl_ca()}},
         pool_pre_ping=True,
+        # Mensagens de erro e logs do SQLAlchemy sem os VALORES dos parâmetros (senha_hash,
+        # e-mail etc.): só o SQL com marcadores.
+        hide_parameters=True,
         **kwargs,
     )
 

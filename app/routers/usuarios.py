@@ -46,7 +46,7 @@ def criar_usuario(
     autor: Usuario = Depends(_so_gerente),
 ) -> UsuarioOut:
     def _registrar(resultado: str, alvo_id: int | None = None) -> None:
-        auditoria.registrar(request, autor.id_usuario, "usuario.criar", "usuario", alvo_id, resultado)
+        auditoria.registrar(request, autor, "usuario.criar", "usuario", alvo_id, resultado)
 
     if db.get(Perfil, body.perfil_id) is None:
         _registrar("nao_encontrado")
@@ -117,7 +117,7 @@ def atualizar_usuario(
     acao = "usuario.inativar" if dados.get("ativo") is False else "usuario.atualizar"
 
     def _registrar(resultado: str) -> None:
-        auditoria.registrar(request, autor.id_usuario, acao, "usuario", id_usuario, resultado, campos=campos)
+        auditoria.registrar(request, autor, acao, "usuario", id_usuario, resultado, campos=campos)
 
     usuario = db.get(Usuario, id_usuario)
     if usuario is None:

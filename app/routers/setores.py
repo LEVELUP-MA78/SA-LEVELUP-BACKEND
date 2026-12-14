@@ -38,7 +38,7 @@ def criar_setor(
     autor: Usuario = Depends(_escrita),
 ) -> SetorOut:
     def _registrar(resultado: str, alvo_id: int | None = None) -> None:
-        auditoria.registrar(request, autor.id_usuario, "setor.criar", "setor", alvo_id, resultado)
+        auditoria.registrar(request, autor, "setor.criar", "setor", alvo_id, resultado)
 
     if _nome_em_uso(db, body.nome_setor):
         _registrar("conflito")
@@ -85,7 +85,7 @@ def atualizar_setor(
 
     def _registrar(resultado: str) -> None:
         auditoria.registrar(
-            request, autor.id_usuario, "setor.atualizar", "setor", id_setor, resultado, campos=list(dados)
+            request, autor, "setor.atualizar", "setor", id_setor, resultado, campos=list(dados)
         )
 
     setor = db.get(SetorPlanta, id_setor)
