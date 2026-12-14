@@ -16,7 +16,7 @@ from app import auditoria
 from app.crud import Paginacao, commit_ou_conflito, http_404, http_409, paginar, validar_tecnico
 from app.database import get_db
 from app.deps import get_current_user, require_perfis
-from app.models import PerfilNome, PlanoManutencaoPreventiva, Reservatorio, Usuario
+from app.models import ID_MAXIMO, PerfilNome, PlanoManutencaoPreventiva, Reservatorio, Usuario
 from app.preventiva import STATUS_ENCERRADO, avancar, ocorrencias, status_efetivo
 from app.relogio import hoje as relogio_hoje
 from app.schemas import (
@@ -104,9 +104,9 @@ def criar_preventiva(
 def listar_preventivas(
     pag: Paginacao = Depends(),
     status_: StatusPMP | None = Query(None, alias="status", description="Atrasada é calculada"),
-    reservatorio_id: int | None = Query(None, ge=1),
+    reservatorio_id: int | None = Query(None, ge=1, le=ID_MAXIMO),
     frequencia: Frequencia | None = Query(None),
-    tecnico_responsavel_id: int | None = Query(None, ge=1),
+    tecnico_responsavel_id: int | None = Query(None, ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     _: Usuario = Depends(get_current_user),
     hoje: date = Depends(relogio_hoje),
@@ -170,7 +170,7 @@ def calendario(
 
 @router.get("/{id_pmp}", response_model=PreventivaOut)
 def obter_preventiva(
-    id_pmp: int = Path(ge=1),
+    id_pmp: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     _: Usuario = Depends(get_current_user),
     hoje: date = Depends(relogio_hoje),
@@ -185,7 +185,7 @@ def obter_preventiva(
 def atualizar_preventiva(
     body: PreventivaUpdate,
     request: Request,
-    id_pmp: int = Path(ge=1),
+    id_pmp: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     autor: Usuario = Depends(_escrita),
     hoje: date = Depends(relogio_hoje),
@@ -218,7 +218,7 @@ def atualizar_preventiva(
 @router.post("/{id_pmp}/concluir", response_model=PreventivaOut)
 def concluir_preventiva(
     request: Request,
-    id_pmp: int = Path(ge=1),
+    id_pmp: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     hoje: date = Depends(relogio_hoje),

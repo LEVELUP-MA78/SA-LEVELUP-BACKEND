@@ -9,7 +9,7 @@ from app import auditoria
 from app.crud import Paginacao, commit_ou_conflito, http_404, http_409, paginar
 from app.database import get_db
 from app.deps import require_perfis
-from app.models import Perfil, PerfilNome, Usuario
+from app.models import ID_MAXIMO, Perfil, PerfilNome, Usuario
 from app.schemas import Pagina, UsuarioCreate, UsuarioOut, UsuarioUpdate
 from app.security import hash_password
 
@@ -78,7 +78,7 @@ def criar_usuario(
 def listar_usuarios(
     pag: Paginacao = Depends(),
     ativo: bool | None = Query(None, description="Sem o filtro, lista todos. ativo NULL no banco conta como inativo."),
-    perfil_id: int | None = Query(None, ge=1),
+    perfil_id: int | None = Query(None, ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     _: Usuario = Depends(_so_gerente),
 ) -> dict:
@@ -94,7 +94,7 @@ def listar_usuarios(
 
 @router.get("/{id_usuario}", response_model=UsuarioOut)
 def obter_usuario(
-    id_usuario: int = Path(ge=1),
+    id_usuario: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     _: Usuario = Depends(_so_gerente),
 ) -> UsuarioOut:
@@ -108,7 +108,7 @@ def obter_usuario(
 def atualizar_usuario(
     body: UsuarioUpdate,
     request: Request,
-    id_usuario: int = Path(ge=1),
+    id_usuario: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     autor: Usuario = Depends(_so_gerente),
 ) -> UsuarioOut:

@@ -13,7 +13,7 @@ from app import auditoria
 from app.crud import Paginacao, commit_ou_conflito, http_404, http_409, paginar
 from app.database import get_db
 from app.deps import get_current_user, require_perfis
-from app.models import STATUS_INATIVO, LeituraTelemetria, PerfilNome, Reservatorio, SetorPlanta, Usuario
+from app.models import ID_MAXIMO, STATUS_INATIVO, LeituraTelemetria, PerfilNome, Reservatorio, SetorPlanta, Usuario
 from app.schemas import (
     LeituraAtualOut,
     Pagina,
@@ -82,7 +82,7 @@ def criar_reservatorio(
 @router.get("", response_model=Pagina[ReservatorioOut])
 def listar_reservatorios(
     pag: Paginacao = Depends(),
-    setor_id: int | None = Query(None, ge=1),
+    setor_id: int | None = Query(None, ge=1, le=ID_MAXIMO),
     status_operacional: StatusOperacional | None = Query(None, description="'Parado' = inativados (provisório)"),
     tag_ativo: str | None = Query(None, max_length=20),
     db: Session = Depends(get_db),
@@ -100,7 +100,7 @@ def listar_reservatorios(
 
 @router.get("/{id_reservatorio}", response_model=ReservatorioOut)
 def obter_reservatorio(
-    id_reservatorio: int = Path(ge=1),
+    id_reservatorio: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     _: Usuario = Depends(get_current_user),
 ) -> ReservatorioOut:
@@ -114,7 +114,7 @@ def obter_reservatorio(
 def atualizar_reservatorio(
     body: ReservatorioUpdate,
     request: Request,
-    id_reservatorio: int = Path(ge=1),
+    id_reservatorio: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     autor: Usuario = Depends(_escrita),
 ) -> ReservatorioOut:
@@ -154,7 +154,7 @@ def atualizar_reservatorio(
 
 @router.get("/{id_reservatorio}/situacao-atual", response_model=SituacaoAtualOut)
 def situacao_atual(
-    id_reservatorio: int = Path(ge=1),
+    id_reservatorio: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     _: Usuario = Depends(get_current_user),
 ) -> SituacaoAtualOut:

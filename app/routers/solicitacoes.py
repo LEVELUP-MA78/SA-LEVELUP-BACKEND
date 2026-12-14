@@ -18,7 +18,7 @@ from app import auditoria
 from app.crud import Paginacao, http_404, http_409, paginar, validar_tecnico
 from app.database import get_db
 from app.deps import get_current_user, require_perfis
-from app.models import OrdemServico, PerfilNome, Reservatorio, SolicitacaoServico, Usuario
+from app.models import ID_MAXIMO, OrdemServico, PerfilNome, Reservatorio, SolicitacaoServico, Usuario
 from app.schemas import (
     AtribuirTecnico,
     OrdemServicoCreate,
@@ -109,8 +109,8 @@ def listar_solicitacoes(
     pag: Paginacao = Depends(),
     status_: StatusSS | None = Query(None, alias="status"),
     prioridade: Prioridade | None = Query(None),
-    reservatorio_id: int | None = Query(None, ge=1),
-    tecnico_responsavel_id: int | None = Query(None, ge=1),
+    reservatorio_id: int | None = Query(None, ge=1, le=ID_MAXIMO),
+    tecnico_responsavel_id: int | None = Query(None, ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> dict:
@@ -130,7 +130,7 @@ def listar_solicitacoes(
 
 @router.get("/{id_ss}", response_model=SolicitacaoOut)
 def obter_solicitacao(
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> SolicitacaoOut:
@@ -141,7 +141,7 @@ def obter_solicitacao(
 def atualizar_solicitacao(
     body: SolicitacaoUpdate,
     request: Request,
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     autor: Usuario = Depends(_gestores),
 ) -> SolicitacaoOut:
@@ -167,7 +167,7 @@ def atualizar_solicitacao(
 def atribuir_tecnico(
     body: AtribuirTecnico,
     request: Request,
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     autor: Usuario = Depends(_gestores),
 ) -> SolicitacaoOut:
@@ -206,7 +206,7 @@ def _carregar_do_responsavel(db: Session, id_ss: int, user: Usuario, registrar) 
 @router.post("/{id_ss}/iniciar", response_model=SolicitacaoOut)
 def iniciar_execucao(
     request: Request,
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> SolicitacaoOut:
@@ -228,7 +228,7 @@ def iniciar_execucao(
 def registrar_ordem_servico(
     body: OrdemServicoCreate,
     request: Request,
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> OrdemServicoOut:
@@ -258,7 +258,7 @@ def registrar_ordem_servico(
 def validar_solicitacao(
     body: ValidacaoSolicitacao,
     request: Request,
-    id_ss: int = Path(ge=1),
+    id_ss: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     autor: Usuario = Depends(_validadores),
 ) -> SolicitacaoOut:

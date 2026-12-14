@@ -38,6 +38,10 @@ class PerfilNome(str, enum.Enum):
 
 TURNOS = ("1º Turno", "2º Turno", "3º Turno", "Administrativo")
 
+# Maior valor de INT (com sinal) do MySQL: as chaves do schema são INT. Ids e page acima
+# disso são recusados com 422 (antes, estouravam o driver do banco e viravam 500).
+ID_MAXIMO = 2_147_483_647
+
 
 class Perfil(Base):
     __tablename__ = "perfis"

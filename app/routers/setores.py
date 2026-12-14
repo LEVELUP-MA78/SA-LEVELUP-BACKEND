@@ -9,7 +9,7 @@ from app import auditoria
 from app.crud import Paginacao, commit_ou_conflito, http_404, http_409, paginar
 from app.database import get_db
 from app.deps import get_current_user, require_perfis
-from app.models import PerfilNome, SetorPlanta, Usuario
+from app.models import ID_MAXIMO, PerfilNome, SetorPlanta, Usuario
 from app.schemas import Pagina, SetorCreate, SetorOut, SetorUpdate
 
 router = APIRouter(prefix="/setores", tags=["setores"])
@@ -63,7 +63,7 @@ def listar_setores(
 
 @router.get("/{id_setor}", response_model=SetorOut)
 def obter_setor(
-    id_setor: int = Path(ge=1),
+    id_setor: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     _: Usuario = Depends(get_current_user),
 ) -> SetorOut:
@@ -77,7 +77,7 @@ def obter_setor(
 def atualizar_setor(
     body: SetorUpdate,
     request: Request,
-    id_setor: int = Path(ge=1),
+    id_setor: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
     autor: Usuario = Depends(_escrita),
 ) -> SetorOut:

@@ -17,10 +17,15 @@ from app.routers import (
     usuarios,
 )
 
+# Teto do corpo da requisição (413 acima disso). O maior corpo legítimo tem alguns textos
+# de até 5000 caracteres; 1 MiB dá folga e impede corpos gigantes.
+TAMANHO_MAXIMO_CORPO = 1024 * 1024
+
 app = FastAPI(
     title="THAF - API de Manutenção",
     version=__version__,
     description="Dados SIMULADOS (CLP simulado no CODESYS). A API não envia comandos físicos.",
+    max_body_size=TAMANHO_MAXIMO_CORPO,
 )
 
 app.include_router(health.router)
