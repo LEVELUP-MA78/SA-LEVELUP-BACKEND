@@ -59,12 +59,39 @@ async def erro_interno(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=500, content={"detail": ERRO_INTERNO})
 
 
+DESCRICAO = """Dados SIMULADOS (CLP simulado no CODESYS). A API não envia comandos físicos.
+
+- Autenticação: POST /auth/login devolve um JWT; as demais rotas (exceto /health) exigem
+  `Authorization: Bearer <token>`. Sem token ou com token inválido: 401.
+- Autorização: o perfil é lido do banco a cada requisição; perfil sem permissão: 403.
+  Usuário inativado perde o acesso na hora, mesmo com token ainda válido.
+- Erros: corpo `{"detail": "..."}`; validação 422 no formato padrão do FastAPI (sem ecoar o
+  valor enviado); 500 sempre com mensagem genérica.
+- Contrato vigente: este documento (docs/openapi.json). O docs/openapi-inicial.yaml é o
+  contrato INICIAL da T04-S1-A, mantido só como histórico."""
+
+TAGS = [
+    {"name": "health", "description": "Verificação de disponibilidade (pública)."},
+    {"name": "auth", "description": "Login e emissão do JWT (pública, com limite de tentativas)."},
+    {"name": "exemplo-rbac", "description": "Rota de exemplo do RBAC."},
+    {"name": "usuarios", "description": "Usuários (RF06-RF09). Só Gerente."},
+    {"name": "tecnicos", "description": "Técnicos ativos, para atribuição."},
+    {"name": "setores", "description": "Setores da planta (RF01)."},
+    {"name": "reservatorios", "description": "Reservatórios (RF01) e situação atual com dados SIMULADOS (RF03)."},
+    {"name": "perfis", "description": "Perfis cadastrados (somente leitura)."},
+    {"name": "solicitacoes-servico", "description": "Solicitações de serviço, OS e aceite técnico (RF02, RF13, RN-020)."},
+    {"name": "ordens-servico", "description": "Consulta de ordens de serviço (RF02)."},
+    {"name": "preventivas", "description": "Plano de manutenção preventiva e calendário (RF05)."},
+]
+
+
 def criar_app() -> FastAPI:
     docs = docs_habilitada()
     nova = FastAPI(
         title="THAF - API de Manutenção",
         version=__version__,
-        description="Dados SIMULADOS (CLP simulado no CODESYS). A API não envia comandos físicos.",
+        description=DESCRICAO,
+        openapi_tags=TAGS,
         max_body_size=TAMANHO_MAXIMO_CORPO,
         lifespan=_ciclo_de_vida,
         # API_DOCS_HABILITADA=false: /docs, /redoc e /openapi.json deixam de existir (404).

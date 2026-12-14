@@ -9,12 +9,19 @@ from app.crud import Paginacao, paginar
 from app.database import get_db
 from app.deps import require_perfis
 from app.models import Perfil, PerfilNome, Usuario
+from app.respostas import respostas
 from app.schemas import Pagina, UsuarioOut
 
 router = APIRouter(prefix="/tecnicos", tags=["tecnicos"])
 
 
-@router.get("", response_model=Pagina[UsuarioOut], summary="Lista técnicos ativos (PROPOSTA)")
+@router.get(
+    "",
+    response_model=Pagina[UsuarioOut],
+    summary="Lista técnicos ativos (PROPOSTA)",
+    description="Gerente, Coordenador e Supervisor. Usuários ativos com perfil Técnico, para escolher responsável.",
+    responses=respostas(401, 403),
+)
 def listar_tecnicos(
     pag: Paginacao = Depends(),
     db: Session = Depends(get_db),

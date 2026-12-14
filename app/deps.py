@@ -13,7 +13,13 @@ from app.models import PerfilNome, Usuario
 from app.security import decode_access_token
 
 # auto_error=False: sem token devolvemos 401 (e não 403) de forma explícita.
-_bearer = HTTPBearer(auto_error=False)
+# scheme_name igual ao do contrato inicial (docs/openapi-inicial.yaml).
+_bearer = HTTPBearer(
+    auto_error=False,
+    scheme_name="bearerAuth",
+    bearerFormat="JWT",
+    description="JWT devolvido por POST /auth/login, no cabeçalho Authorization: Bearer <token>.",
+)
 
 _NAO_AUTENTICADO = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED,

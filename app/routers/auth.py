@@ -10,6 +10,7 @@ from app import auditoria
 from app.database import get_db
 from app.limite_login import LimitadorLogin, chave_login, obter_limitador
 from app.models import Usuario
+from app.respostas import respostas
 from app.schemas import LoginRequest, TokenResponse, UserOut
 from app.security import create_access_token, verify_dummy_password, verify_password
 
@@ -23,7 +24,13 @@ _CREDENCIAIS_INVALIDAS = HTTPException(
 MUITAS_TENTATIVAS = "Muitas tentativas de login. Tente novamente mais tarde."
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    summary="Login por e-mail ou matrícula",
+    description="Rota pública. Devolve um JWT (Bearer, HS256) com expiração curta. Qualquer falha de credencial responde 401 com a mesma mensagem (não revela se o login existe). Depois de LOGIN_MAX_FALHAS falhas do mesmo login e IP em LOGIN_JANELA_SEGUNDOS, responde 429 com Retry-After.",
+    responses=respostas(401, 413, 429),
+)
 def login(
     body: LoginRequest,
     request: Request,

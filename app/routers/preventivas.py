@@ -19,6 +19,7 @@ from app.deps import get_current_user, require_perfis
 from app.models import ID_MAXIMO, PerfilNome, PlanoManutencaoPreventiva, Reservatorio, Usuario
 from app.preventiva import STATUS_ENCERRADO, avancar, ocorrencias, status_efetivo
 from app.relogio import hoje as relogio_hoje
+from app.respostas import respostas
 from app.schemas import (
     Calendario,
     Frequencia,
@@ -74,7 +75,14 @@ def _validar_referencias(db: Session, dados: dict, registrar) -> None:
         raise
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, response_model=PreventivaOut)
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=PreventivaOut,
+    summary="Cadastra plano de manutenção preventiva",
+    description="Gerente e Coordenador. Nasce Agendada; codigo_pmp único (409).",
+    responses=respostas(401, 403, 404, 409, 413),
+)
 def criar_preventiva(
     body: PreventivaCreate,
     request: Request,
@@ -100,7 +108,13 @@ def criar_preventiva(
     return _out(plano, hoje)
 
 
-@router.get("", response_model=Pagina[PreventivaOut])
+@router.get(
+    "",
+    response_model=Pagina[PreventivaOut],
+    summary="Lista planos de manutenção preventiva",
+    description="Qualquer usuário autenticado. 'Atrasada' é calculada na leitura (Agendada com data no passado) e nunca gravada.",
+    responses=respostas(401),
+)
 def listar_preventivas(
     pag: Paginacao = Depends(),
     status_: StatusPMP | None = Query(None, alias="status", description="Atrasada é calculada"),
@@ -130,7 +144,12 @@ def listar_preventivas(
 
 
 # Declarada antes de /{id_pmp} para "calendario" não ser lido como id.
-@router.get("/calendario", response_model=Calendario)
+@router.get(
+    "/calendario",
+    response_model=Calendario,
+    summary="Calendário de preventivas",
+    responses=respostas(401),
+)
 def calendario(
     inicio: date = Query(..., description="AAAA-MM-DD"),
     fim: date = Query(..., description="AAAA-MM-DD, >= inicio; janela de até 366 dias"),
@@ -168,7 +187,13 @@ def calendario(
     return Calendario(inicio=inicio, fim=fim, items=itens)
 
 
-@router.get("/{id_pmp}", response_model=PreventivaOut)
+@router.get(
+    "/{id_pmp}",
+    response_model=PreventivaOut,
+    summary="Consulta plano de manutenção preventiva",
+    description="Qualquer usuário autenticado.",
+    responses=respostas(401, 404),
+)
 def obter_preventiva(
     id_pmp: int = Path(ge=1, le=ID_MAXIMO),
     db: Session = Depends(get_db),
@@ -181,7 +206,13 @@ def obter_preventiva(
     return _out(plano, hoje)
 
 
-@router.patch("/{id_pmp}", response_model=PreventivaOut)
+@router.patch(
+    "/{id_pmp}",
+    response_model=PreventivaOut,
+    summary="Atualiza plano de manutenção preventiva",
+    description="Gerente e Coordenador. status aceita Agendada, Em Execução ou Concluída (Concluída = plano encerrado); Atrasada é calculada e não pode ser gravada (422).",
+    responses=respostas(401, 403, 404, 409, 413),
+)
 def atualizar_preventiva(
     body: PreventivaUpdate,
     request: Request,
@@ -215,7 +246,12 @@ def atualizar_preventiva(
     return _out(plano, hoje)
 
 
-@router.post("/{id_pmp}/concluir", response_model=PreventivaOut)
+@router.post(
+    "/{id_pmp}/concluir",
+    response_model=PreventivaOut,
+    summary="Conclui a ocorrência pendente",
+    responses=respostas(401, 403, 404, 409),
+)
 def concluir_preventiva(
     request: Request,
     id_pmp: int = Path(ge=1, le=ID_MAXIMO),

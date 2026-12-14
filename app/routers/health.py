@@ -8,6 +8,11 @@ from app.schemas import Health
 router = APIRouter(tags=["health"])
 
 
-@router.get("/health", response_model=Health)
+@router.get(
+    "/health",
+    response_model=Health,
+    summary="Verifica se a API está no ar",
+    description="Rota pública. Não consulta o banco; devolve a versão da API.",
+)
 def get_health() -> Health:
     return Health(status="ok", version=__version__)
