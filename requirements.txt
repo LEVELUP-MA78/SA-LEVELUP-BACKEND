@@ -1,0 +1,17 @@
+# API
+fastapi==0.165.2
+uvicorn==0.56.0
+
+# Banco: SQLAlchemy 2.x + MySQL (pymysql; cryptography para SSL/caching_sha2_password) + Alembic
+SQLAlchemy==2.1.10
+PyMySQL==1.2.4
+cryptography==51.0.1
+alembic==1.20.1
+
+# Segurança: hash de senha e JWT
+bcrypt==5.1.0
+PyJWT==2.15.1
+
+# Testes
+pytest==9.2.0
+httpx==0.29.0

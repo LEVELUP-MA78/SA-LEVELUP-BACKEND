@@ -1,0 +1,26 @@
+"""Garante que a migration-documentação 0001 continua igual aos modelos (SQLite em memória)."""
+
+import importlib.util
+from pathlib import Path
+
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import create_engine
+
+from app.database import Base
+
+MIGRATION = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0001_criar_perfis_usuarios.py"
+
+
+def test_migration_0001_espelha_models():
+    spec = importlib.util.spec_from_file_location("migration_0001", MIGRATION)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as conn:
+        with Operations.context(MigrationContext.configure(conn)):
+            migration.upgrade()
+        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+    assert diff == []
