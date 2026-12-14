@@ -104,6 +104,8 @@ PARAMETROS_INVALIDOS = [
     ("/setores", {"page_size": 101}),
     ("/usuarios", {"perfil_id": "99999999999999999999999"}),
     ("/usuarios", {"ativo": "talvez"}),
+    ("/usuarios", {"q": ""}),
+    ("/usuarios", {"q": "x" * 101}),
     ("/reservatorios", {"tag_ativo": "x" * 21}),
     ("/reservatorios", {"setor_id": 0}),
     ("/solicitacoes-servico", {"status": "Cancelada"}),

@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auditoria import ENTIDADE_DESCONHECIDA, entidade_do_caminho
 from app.main import ERRO_INTERNO, app
 from app.models import PlanoManutencaoPreventiva, SolicitacaoServico
 from tests.apoio import (
@@ -123,6 +124,17 @@ def test_escrita_com_sucesso_gera_registro_da_rota(client, auth, session_factory
     assert e["alvo_id"] == r.json()["id"]
 
 
+# Registro de reserva: entidade pelo 1º segmento do caminho (escrito à mão de propósito, para
+# que mudar o mapa em app/auditoria.py quebre o teste). T04-S3-B, lacuna a3.
+ENTIDADE_DO_RECURSO = {
+    "usuarios": "usuario",
+    "setores": "setor",
+    "reservatorios": "reservatorio",
+    "solicitacoes-servico": "solicitacao_servico",
+    "preventivas": "preventiva",
+}
+
+
 @pytest.mark.parametrize(("metodo", "caminho"), ESCRITAS)
 def test_escrita_sem_token_gera_registro_de_rejeicao(client, audit_log, metodo, caminho):  # noqa: F811
     chamar(client, metodo, preencher(caminho, 1), corpo={})
@@ -131,7 +143,47 @@ def test_escrita_sem_token_gera_registro_de_rejeicao(client, audit_log, metodo, 
     assert e["acao"] == "requisicao.rejeitada"
     assert e["resultado"] == "nao_autenticado"
     assert e["autor_id"] is None
-    assert e["alvo"] == f"{metodo} {preencher(caminho, 1)}"
+    # Entidade normalizada (a mesma das rotas) e id do caminho; o caminho fica em "rota".
+    assert e["alvo"] == ENTIDADE_DO_RECURSO[caminho.split("/")[1]]
+    assert e["alvo_id"] == (1 if "{" in caminho else None)
+    assert e["rota"] == f"{metodo} {preencher(caminho, 1)}"
+
+
+def test_todo_recurso_da_api_tem_entidade_na_auditoria():
+    """Rota nova num recurso novo sem entrada em ENTIDADE_POR_RECURSO quebra o teste."""
+    for _, caminho in rotas_api():
+        entidade, _ = entidade_do_caminho(caminho)
+        assert entidade != ENTIDADE_DESCONHECIDA, caminho
+
+
+@pytest.mark.parametrize(
+    ("caminho", "esperado"),
+    [
+        ("/usuarios", ("usuario", None)),
+        ("/usuarios/7", ("usuario", 7)),
+        ("/solicitacoes-servico/5/ordens-servico", ("solicitacao_servico", 5)),
+        ("/preventivas/3/concluir", ("preventiva", 3)),
+        ("/auth/login", ("usuario", None)),
+        ("/usuarios/abc", ("usuario", None)),
+        ("/usuarios/0", ("usuario", None)),
+        ("/usuarios/-1", ("usuario", None)),
+        ("/usuarios/2147483648", ("usuario", None)),
+        ("/usuarios/99999999999999999999999", ("usuario", None)),
+        ("/usuarios/٣", ("usuario", None)),  # dígito arábico: isdigit() mas não ASCII
+        ("/", (ENTIDADE_DESCONHECIDA, None)),
+        ("/nao-existe/1", (ENTIDADE_DESCONHECIDA, 1)),
+    ],
+)
+def test_entidade_do_caminho(caminho, esperado):
+    assert entidade_do_caminho(caminho) == esperado
+
+
+def test_rejeicao_em_caminho_inexistente_registra_entidade_desconhecida(client, auth, audit_log):  # noqa: F811
+    r = client.post("/nao-existe/1", json={}, headers=auth("G001"))
+    assert r.status_code == 404
+    [e] = eventos(audit_log)
+    assert (e["acao"], e["alvo"], e["alvo_id"], e["rota"]) == ("requisicao.rejeitada", ENTIDADE_DESCONHECIDA, 1, "POST /nao-existe/1")
+    assert e["resultado"] == "nao_encontrado"
 
 
 ESCRITAS_RESTRITAS = [
@@ -213,6 +265,7 @@ def test_login_bloqueado_e_invalido_registram(client, audit_log):
     evts = eventos(audit_log)
     assert [e["resultado"] for e in evts] == ["senha_invalida"] * 5 + ["bloqueado", "invalido"]
     assert evts[-1]["acao"] == "requisicao.rejeitada"
+    assert (evts[-1]["alvo"], evts[-1]["rota"]) == ("usuario", "POST /auth/login")
 
 
 # ---------------------------------------------------------------------------

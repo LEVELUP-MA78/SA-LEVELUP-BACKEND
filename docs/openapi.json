@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "THAF - API de Manutenção",
-    "description": "Dados SIMULADOS (CLP simulado no CODESYS). A API não envia comandos físicos.\n\n- Autenticação: POST /auth/login devolve um JWT; as demais rotas (exceto /health) exigem\n  `Authorization: Bearer <token>`. Sem token ou com token inválido: 401.\n- Autorização: o perfil é lido do banco a cada requisição; perfil sem permissão: 403.\n  Usuário inativado perde o acesso na hora, mesmo com token ainda válido.\n- Erros: corpo `{\"detail\": \"...\"}`; validação 422 no formato padrão do FastAPI (sem ecoar o\n  valor enviado); 500 sempre com mensagem genérica.\n- Contrato vigente: este documento (docs/openapi.json). O docs/openapi-inicial.yaml é o\n  contrato INICIAL da T04-S1-A, mantido só como histórico.",
+    "description": "Dados SIMULADOS (CLP simulado no CODESYS). A API não envia comandos físicos.\n\n- Autenticação: POST /auth/login devolve um JWT; as demais rotas (exceto /health) exigem\n  `Authorization: Bearer <token>`. Sem token ou com token inválido: 401.\n- Autorização: o perfil é lido do banco a cada requisição; perfil sem permissão: 403.\n  Usuário inativado perde o acesso na hora, mesmo com token ainda válido.\n- Erros: corpo `{\"detail\": \"...\"}`; validação 422 no formato padrão do FastAPI (sem ecoar o\n  valor enviado); 500 sempre com mensagem genérica.\n- Cabeçalhos de segurança em toda resposta (X-Content-Type-Options, X-Frame-Options,\n  Referrer-Policy) e Cache-Control: no-store no login e nas respostas autenticadas.\n- Contrato vigente: este documento (docs/openapi.json). O docs/openapi-inicial.yaml é o\n  contrato INICIAL da T04-S1-A, mantido só como histórico.",
     "version": "0.1.0"
   },
   "paths": {
@@ -34,7 +34,7 @@
           "auth"
         ],
         "summary": "Login por e-mail ou matrícula",
-        "description": "Rota pública. Devolve um JWT (Bearer, HS256) com expiração curta. Qualquer falha de credencial responde 401 com a mesma mensagem (não revela se o login existe). Depois de LOGIN_MAX_FALHAS falhas do mesmo login e IP em LOGIN_JANELA_SEGUNDOS, responde 429 com Retry-After.",
+        "description": "Rota pública. Devolve um JWT (Bearer, HS256) com expiração curta. Qualquer falha de credencial responde 401 com a mesma mensagem (não revela se o login existe). Depois de LOGIN_MAX_FALHAS falhas da mesma conta e IP em LOGIN_JANELA_SEGUNDOS, responde 429 com Retry-After (e-mail e matrícula da mesma conta contam juntos).",
         "operationId": "login_auth_login_post",
         "requestBody": {
           "content": {
@@ -78,7 +78,7 @@
             }
           },
           "429": {
-            "description": "Muitas tentativas de login com falha para este login e IP. Aguarde o tempo de Retry-After.",
+            "description": "Muitas tentativas de login com falha para esta conta e IP. Aguarde o tempo de Retry-After.",
             "headers": {
               "Retry-After": {
                 "description": "Segundos até poder tentar de novo.",
@@ -258,7 +258,7 @@
           "usuarios"
         ],
         "summary": "Lista usuários",
-        "description": "Só Gerente. Paginado; filtros por ativo e perfil.",
+        "description": "Só Gerente. Paginado; filtros por ativo, perfil e busca textual q (nome ou e-mail).",
         "operationId": "listar_usuarios_usuarios_get",
         "security": [
           {
@@ -301,6 +301,26 @@
               ],
               "title": "Perfil Id"
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Busca por nome ou e-mail: contém o texto, sem diferenciar maiúsculas. % e _ valem como texto literal.",
+              "title": "Q"
+            },
+            "description": "Busca por nome ou e-mail: contém o texto, sem diferenciar maiúsculas. % e _ valem como texto literal."
           },
           {
             "name": "page",

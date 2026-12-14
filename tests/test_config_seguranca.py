@@ -9,7 +9,13 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import JWT_ALGORITHM, validar_configuracao, validar_jwt_secret_key
+from app.config import (
+    JWT_ALGORITHM,
+    JWT_EXPIRE_MINUTES_MAXIMO,
+    JWT_EXPIRE_MINUTES_PADRAO,
+    validar_configuracao,
+    validar_jwt_secret_key,
+)
 from app.main import criar_app
 from app.security import create_access_token, decode_access_token
 
@@ -64,6 +70,29 @@ def test_expiracao_invalida_impede_a_subida(monkeypatch, valor):
     monkeypatch.setenv("JWT_EXPIRE_MINUTES", valor)
     with pytest.raises(RuntimeError, match="JWT_EXPIRE_MINUTES"):
         validar_configuracao()
+
+
+@pytest.mark.parametrize("valor", ["61", "1440", "525600", "99999999999"])
+def test_expiracao_acima_do_teto_impede_a_subida(monkeypatch, valor):
+    """T04-S3-B (lacuna a2): sem revogação de token, expiração longa é recusada na subida."""
+    monkeypatch.setenv("JWT_EXPIRE_MINUTES", valor)
+    with pytest.raises(RuntimeError, match=f"JWT_EXPIRE_MINUTES deve ser no máximo {JWT_EXPIRE_MINUTES_MAXIMO}"):
+        validar_configuracao()
+    with pytest.raises(RuntimeError, match="JWT_EXPIRE_MINUTES"):
+        with TestClient(criar_app()):
+            pass
+
+
+@pytest.mark.parametrize("valor", ["1", "15", "60"])
+def test_expiracao_dentro_do_teto_e_aceita(monkeypatch, valor):
+    monkeypatch.setenv("JWT_EXPIRE_MINUTES", valor)
+    validar_configuracao()
+    _, expira_em = create_access_token(1, "Gerente")
+    assert expira_em == int(valor) * 60
+
+
+def test_teto_da_expiracao_e_60_minutos():
+    assert (JWT_EXPIRE_MINUTES_PADRAO, JWT_EXPIRE_MINUTES_MAXIMO) == (15, 60)
 
 
 def test_token_tem_expiracao_e_algoritmo_fixo():

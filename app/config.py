@@ -29,8 +29,15 @@ def get_jwt_secret_key() -> str:
     return secret
 
 
+# Teto da expiração do token. Sem revogação nem refresh token (lacuna do grupo), um token
+# vazado vale até expirar: acima de 60 minutos a API não sobe. Subir o teto é decisão do
+# grupo junto com a do refresh token.
+JWT_EXPIRE_MINUTES_PADRAO = 15
+JWT_EXPIRE_MINUTES_MAXIMO = 60
+
+
 def get_jwt_expire_minutes() -> int:
-    return _inteiro_positivo("JWT_EXPIRE_MINUTES", 15)
+    return _inteiro_positivo("JWT_EXPIRE_MINUTES", JWT_EXPIRE_MINUTES_PADRAO, maximo=JWT_EXPIRE_MINUTES_MAXIMO)
 
 
 # HS256 usa chave de 256 bits: menos de 32 bytes é fraca (RFC 7518, seção 3.2).
@@ -50,7 +57,7 @@ def validar_jwt_secret_key(secret: str | None) -> None:
         raise RuntimeError("JWT_SECRET_KEY fraca: parece um valor de exemplo. Gere uma chave aleatória.")
 
 
-def _inteiro_positivo(nome: str, padrao: int) -> int:
+def _inteiro_positivo(nome: str, padrao: int, maximo: int | None = None) -> int:
     bruto = os.environ.get(nome, "").strip()
     if not bruto:
         return padrao
@@ -60,10 +67,12 @@ def _inteiro_positivo(nome: str, padrao: int) -> int:
         raise RuntimeError(f"{nome} deve ser um número inteiro.") from None
     if valor < 1:
         raise RuntimeError(f"{nome} deve ser maior que zero.")
+    if maximo is not None and valor > maximo:
+        raise RuntimeError(f"{nome} deve ser no máximo {maximo}.")
     return valor
 
 
-# Limite de tentativas de login (por login + IP): passou de LOGIN_MAX_FALHAS falhas dentro
+# Limite de tentativas de login (por conta + IP; e-mail e matrícula juntos): passou de LOGIN_MAX_FALHAS falhas dentro
 # de LOGIN_JANELA_SEGUNDOS, o login responde 429 até a falha mais antiga sair da janela.
 LOGIN_MAX_FALHAS_PADRAO = 5
 LOGIN_JANELA_SEGUNDOS_PADRAO = 300

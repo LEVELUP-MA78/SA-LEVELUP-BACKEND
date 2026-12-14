@@ -1,14 +1,17 @@
 """Limite de tentativas de login em memória (sem dependência nova).
 
-Chave = (login em minúsculas, IP). Ao chegar a max_falhas falhas dentro da janela, novas
-tentativas dessa chave recebem 429 com Retry-After (mesmo com a senha certa) até a falha
-mais antiga sair da janela. Login bem-sucedido zera o contador da chave.
+Chave = (conta, IP) quando o login digitado é de uma conta existente: e-mail e matrícula do
+mesmo usuário contam JUNTOS (T04-S3-B, lacuna a1). Para login inexistente a chave é
+(login em minúsculas, IP): ele também bloqueia depois de max_falhas falhas, então o 429 não
+revela se a conta existe. Ao chegar a max_falhas falhas dentro da janela, novas tentativas
+da chave recebem 429 com Retry-After (mesmo com a senha certa) até a falha mais antiga sair
+da janela. Login bem-sucedido zera o contador da chave.
 
 LIMITAÇÕES (documentadas em docs/T04-S3-A-revisao-seguranca.md):
 - vale por processo: com vários workers/instâncias cada um conta separado;
 - reinicia com o servidor;
 - atrás de proxy o IP é o do proxy (X-Forwarded-For não é confiável sem configurar o deploy);
-- quem troca de IP a cada tentativa não é barrado (o limite é por login + IP)."""
+- quem troca de IP a cada tentativa não é barrado (o limite é por conta + IP)."""
 
 import math
 import threading
@@ -21,8 +24,12 @@ from app.relogio import instante
 Chave = tuple[str, str]
 
 
-def chave_login(login: str, ip: str | None) -> Chave:
-    return (login.strip().lower(), ip or "")
+def chave_login(login: str, ip: str | None, id_usuario: int | None = None) -> Chave:
+    """Com id_usuario (conta existente) a chave é a conta, qualquer que seja o identificador
+    digitado. Os prefixos impedem que um login digitado colida com a chave de uma conta."""
+    if id_usuario is not None:
+        return (f"conta:{id_usuario}", ip or "")
+    return (f"login:{login.strip().lower()}", ip or "")
 
 
 class LimitadorLogin:

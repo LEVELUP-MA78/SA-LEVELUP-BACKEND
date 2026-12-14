@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.auditoria import MiddlewareAuditoria
+from app.cabecalhos_seguranca import MiddlewareCabecalhosSeguranca
 from app.config import docs_habilitada, get_cors_origens, validar_configuracao
 from app.routers import (
     auth,
@@ -67,6 +68,8 @@ DESCRICAO = """Dados SIMULADOS (CLP simulado no CODESYS). A API não envia coman
   Usuário inativado perde o acesso na hora, mesmo com token ainda válido.
 - Erros: corpo `{"detail": "..."}`; validação 422 no formato padrão do FastAPI (sem ecoar o
   valor enviado); 500 sempre com mensagem genérica.
+- Cabeçalhos de segurança em toda resposta (X-Content-Type-Options, X-Frame-Options,
+  Referrer-Policy) e Cache-Control: no-store no login e nas respostas autenticadas.
 - Contrato vigente: este documento (docs/openapi.json). O docs/openapi-inicial.yaml é o
   contrato INICIAL da T04-S1-A, mantido só como histórico."""
 
@@ -85,9 +88,20 @@ TAGS = [
 ]
 
 
+class _AppComCabecalhos(FastAPI):
+    """FastAPI cuja pilha de middlewares fica DENTRO de MiddlewareCabecalhosSeguranca.
+
+    add_middleware não basta: o 413 (limite do corpo, AppBodyLimitMiddleware) e o 500
+    (ServerErrorMiddleware) são respondidos por camadas que o FastAPI põe por fora dos
+    middlewares da aplicação. Envolvendo a pilha inteira, toda resposta leva os cabeçalhos."""
+
+    def build_middleware_stack(self):
+        return MiddlewareCabecalhosSeguranca(super().build_middleware_stack())
+
+
 def criar_app() -> FastAPI:
     docs = docs_habilitada()
-    nova = FastAPI(
+    nova = _AppComCabecalhos(
         title="THAF - API de Manutenção",
         version=__version__,
         description=DESCRICAO,

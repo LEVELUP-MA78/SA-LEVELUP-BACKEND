@@ -11,6 +11,7 @@ from app.config import (
 from app.limite_login import LimitadorLogin, chave_login, obter_limitador
 from app.main import app
 from app.routers.auth import MUITAS_TENTATIVAS
+from tests.apoio import audit_log, eventos  # noqa: F401 (audit_log é fixture)
 from tests.conftest import SENHA_TESTE, login
 
 
@@ -113,12 +114,73 @@ def test_bloqueio_nao_revela_se_o_login_existe(client, limitador):
         assert login(client, identificador, "senha-errada-999").status_code == 429
 
 
-def test_bloqueio_e_por_login(client, limitador):
+def test_bloqueio_e_por_conta(client, limitador):
     for _ in range(3):
         login(client, "G001", "senha-errada-999")
     assert login(client, "G001").status_code == 429
-    assert login(client, "C001").status_code == 200  # outro login, mesmo IP
-    assert login(client, "gerente@teste.local").status_code == 200  # e-mail é outra chave (ver doc)
+    assert login(client, "C001").status_code == 200  # outra conta, mesmo IP
+    # T04-S3-B (lacuna a1): o e-mail é a MESMA conta, então também está bloqueado.
+    assert login(client, "gerente@teste.local").status_code == 429
+
+
+# ---------------------------------------------------------------------------
+# T04-S3-B, lacuna a1: e-mail e matrícula da mesma conta contam juntos
+# ---------------------------------------------------------------------------
+def test_chave_da_conta_independe_do_identificador():
+    assert chave_login("G001", "ip", 7) == chave_login("Gerente@Teste.local", "ip", 7) == ("conta:7", "ip")
+    assert chave_login("G001", "ip", 7) != chave_login("G001", "outro-ip", 7)
+    # Um login digitado nunca colide com a chave de uma conta.
+    assert chave_login("conta:7", "ip") != chave_login("x", "ip", 7)
+
+
+@pytest.mark.parametrize(
+    "sequencia",
+    [
+        ["gerente@teste.local", "G001", "GERENTE@teste.local"],
+        ["G001", "G001", "gerente@teste.local"],
+        ["gerente@teste.local", "gerente@teste.local", "G001"],
+    ],
+)
+def test_email_e_matricula_da_mesma_conta_contam_juntos(client, limitador, sequencia):
+    for identificador in sequencia:
+        assert login(client, identificador, "senha-errada-999").status_code == 401
+    # 3 falhas da mesma conta, misturando identificadores: bloqueada pelos dois.
+    for identificador in ("G001", "gerente@teste.local"):
+        r = login(client, identificador)
+        assert r.status_code == 429
+        assert r.json() == {"detail": MUITAS_TENTATIVAS}
+    assert login(client, "coordenador@teste.local").status_code == 200  # outra conta segue livre
+
+
+def test_sucesso_por_um_identificador_zera_a_conta(client, limitador):
+    login(client, "G001", "senha-errada-999")
+    login(client, "gerente@teste.local", "senha-errada-999")
+    assert login(client, "gerente@teste.local").status_code == 200
+    for _ in range(2):
+        assert login(client, "G001", "senha-errada-999").status_code == 401
+    assert login(client, "G001").status_code == 200  # sem o reset seriam 4 falhas: 429
+
+
+def test_inexistente_bloqueia_com_o_mesmo_numero_de_falhas(client, limitador):
+    """O 429 não revela se a conta existe: login inexistente bloqueia na mesma contagem, com
+    a mesma resposta e o mesmo cabeçalho que uma conta real."""
+    respostas = {}
+    for identificador in ("G001", "nao-existe@teste.local", "X999"):
+        codigos = [login(client, identificador, "senha-errada-999").status_code for _ in range(4)]
+        r = login(client, identificador, "senha-errada-999")
+        respostas[identificador] = (codigos, r.status_code, r.json(), sorted(r.headers))
+    assert len({repr(v) for v in respostas.values()}) == 1, respostas
+    assert respostas["G001"][0] == [401, 401, 401, 429]
+
+
+def test_bloqueio_registra_a_conta_no_log_interno(client, limitador, audit_log):  # noqa: F811
+    for _ in range(3):
+        login(client, "G001", "senha-errada-999")
+    audit_log.clear()
+    assert login(client, "gerente@teste.local").status_code == 429
+    [evento] = eventos(audit_log)
+    assert evento["resultado"] == "bloqueado"
+    assert evento["autor_id"] is not None  # a conta fica no log interno; a resposta é genérica
 
 
 def test_bloqueado_nao_consulta_senha(client, limitador, monkeypatch):

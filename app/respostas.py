@@ -15,7 +15,7 @@ _CATALOGO = {
     404: "Recurso não encontrado (ou fora do que o perfil pode ver).",
     409: "Conflito: valor único já usado ou transição de estado inválida.",
     413: "Corpo da requisição acima de 1 MiB.",
-    429: "Muitas tentativas de login com falha para este login e IP. Aguarde o tempo de Retry-After.",
+    429: "Muitas tentativas de login com falha para esta conta e IP. Aguarde o tempo de Retry-After.",
 }
 
 

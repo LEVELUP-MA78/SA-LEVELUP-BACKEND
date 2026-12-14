@@ -156,6 +156,61 @@ def test_listar_usuarios_paginado(client, auth):
     assert alem["items"] == [] and alem["total"] == 6
 
 
+# ---------------------------------------------------------------------------
+# Busca textual q (T04-S3-B, lacuna a5; prevista no contrato inicial: GET /users?q=)
+# ---------------------------------------------------------------------------
+def _matriculas(client, auth, **params) -> tuple[int, list[str]]:
+    r = client.get("/usuarios", params=params, headers=auth("G001"))
+    assert r.status_code == 200, r.text
+    _sem_segredo(r)
+    return r.json()["total"], [u["matricula"] for u in r.json()["items"]]
+
+
+@pytest.mark.parametrize(
+    ("q", "esperadas"),
+    [
+        ("gerente", ["G001"]),  # e-mail
+        ("GERENTE@TESTE", ["G001"]),  # sem diferenciar maiúsculas
+        ("usuário t00", ["T001"]),  # nome
+        ("C001", ["C001"]),  # nome "Usuário C001"
+        ("teste.local", ["G001", "T001", "I001", "N001", "C001", "S001"]),
+        ("nao-existe-ninguem", []),
+    ],
+)
+def test_busca_q_por_nome_ou_email(client, auth, q, esperadas):
+    assert _matriculas(client, auth, q=q, page_size=100) == (len(esperadas), esperadas)
+
+
+def test_busca_q_combina_com_filtros_e_paginacao(client, auth):
+    assert _matriculas(client, auth, q="teste.local", ativo="true", page_size=2) == (4, ["G001", "T001"])
+    assert _matriculas(client, auth, q="teste.local", ativo="false", page_size=100) == (2, ["I001", "N001"])
+
+
+@pytest.mark.parametrize("q", ["%", "_", "%%", "%e%", "____"])
+def test_busca_q_curingas_sao_literais(client, auth, q):
+    """% e _ não viram curinga do LIKE: sem usuário com esses caracteres, nada volta."""
+    assert _matriculas(client, auth, q=q) == (0, [])
+
+
+def test_busca_q_acha_curinga_literal(client, auth):
+    perfil = _perfil_id(client, auth, PerfilNome.TECNICO)
+    corpo = _novo_usuario(perfil, nome_usuario="Ana 100%_Silva", email_usuario="ana@teste.local")
+    assert client.post("/usuarios", json=corpo, headers=auth("G001")).status_code == 201
+    assert _matriculas(client, auth, q="100%_") == (1, ["T900"])
+    assert _matriculas(client, auth, q="%") == (1, ["T900"])
+    assert _matriculas(client, auth, q="100x") == (0, [])
+
+
+@pytest.mark.parametrize("q", ["", "x" * 101])
+def test_busca_q_tamanho_invalido_422(client, auth, q):
+    assert client.get("/usuarios", params={"q": q}, headers=auth("G001")).status_code == 422
+
+
+def test_busca_q_so_gerente(client, auth):
+    assert client.get("/usuarios", params={"q": "a"}, headers=auth("C001")).status_code == 403
+    assert client.get("/usuarios", params={"q": "a"}).status_code == 401
+
+
 @pytest.mark.parametrize("params", [{"page": 0}, {"page_size": 0}, {"page_size": 101}, {"ativo": "talvez"}])
 def test_listar_usuarios_parametros_invalidos_422(client, auth, params):
     assert client.get("/usuarios", params=params, headers=auth("G001")).status_code == 422

@@ -89,13 +89,13 @@ Gravidade: **crítico** (comprometimento direto), **alto**, **médio**, **baixo*
 | B2 | Baixo | 500 respondia texto puro e não deixava detalhe em log próprio. | **Corrigido**: JSON genérico + log interno `thaf.erros`, sem stack, SQL ou caminho na resposta. | `app/main.py:55` |
 | B3 | Baixo | `/docs`, `/redoc` e `/openapi.json` sempre expostos. | **Corrigido**: `API_DOCS_HABILITADA=false` remove os três. | `app/main.py:98` |
 | B4 | Baixo | Sem CORS configurado (o frontend em outra origem não consegue chamar a API). | **Corrigido**: `CORS_ORIGENS` com origens explícitas; `*` recusado; sem credenciais. | `app/config.py:80`, `app/main.py:124` |
-| B5 | Baixo | Limite de login trata e-mail e matrícula do mesmo usuário como chaves diferentes (dobra as tentativas). | **Aberto** (seção 4 a). | `app/limite_login.py:24` |
+| B5 | Baixo | Limite de login trata e-mail e matrícula do mesmo usuário como chaves diferentes (dobra as tentativas). | **Corrigido na T04-S3-B** (lacuna a1). | `app/limite_login.py`, `app/routers/auth.py` |
 
 **Verificados e OK (sem mudança):**
 
 | Item | Status | Evidência |
 |---|---|---|
-| Expiração do JWT (`exp` obrigatório, padrão 15 min) | OK; agora valida inteiro positivo na subida | `app/security.py`, `test_token_tem_expiracao_e_algoritmo_fixo` |
+| Expiração do JWT (`exp` obrigatório, padrão 15 min) | OK; agora valida inteiro positivo na subida; teto de 60 min na T04-S3-B (lacuna a2) | `app/security.py`, `test_token_tem_expiracao_e_algoritmo_fixo`, `test_expiracao_acima_do_teto_impede_a_subida` |
 | Algoritmo fixo HS256 (`none` e HS512 recusados) | OK | `test_token_invalido_401[alg_none]`, `[alg_hs512_mesma_chave]` |
 | Usuário reavaliado no banco a cada requisição (inativação vale na hora; perfil do token ignorado) | OK | `app/deps.py:31`, `test_inativacao_vale_na_hora_...`, `test_perfil_do_token_e_ignorado_...` |
 | Política de senha: mínimo 8 no cadastro, máximo 72 bytes (limite do bcrypt) | OK | `app/schemas.py` (`_senha_valida`) |
@@ -117,21 +117,23 @@ Uma linha JSON por evento no logger `thaf.auditoria`:
 
 - `campos` traz só NOMES de campo; `login` (só em `auth.login`) vem mascarado (`g***@teste.local`, `G***1`).
 - No login, `autor_id` é a conta que tentou entrar; `resultado` detalha `senha_invalida`, `usuario_inexistente`, `usuario_inativo` ou `bloqueado` **só no log interno**: a resposta continua o mesmo 401 genérico.
-- Escrita recusada antes da rota: `acao = "requisicao.rejeitada"`, `alvo = "POST /usuarios/5"` (só o caminho, sem query nem corpo), `status_http` e `resultado` (`nao_autenticado`, `proibido`, `invalido`, `corpo_grande`, `erro`). Se uma rota nova esquecer a auditoria, o evento sai como `requisicao.sem_registro` e o teste de cobertura falha.
+- Escrita recusada antes da rota: `acao = "requisicao.rejeitada"`, `alvo` = entidade (`usuario`), `alvo_id` = id do caminho (`5`) e `rota = "POST /usuarios/5"` (só o caminho, sem query nem corpo; entidade desde a T04-S3-B, lacuna a3), `status_http` e `resultado` (`nao_autenticado`, `proibido`, `invalido`, `corpo_grande`, `erro`). Se uma rota nova esquecer a auditoria, o evento sai como `requisicao.sem_registro` e o teste de cobertura falha.
 - Nunca vão para o log: senha, hash, token, corpo da requisição, e-mail ou matrícula em claro.
 
 ## 4. Lacunas (entrada da S3-B)
 
 ### (a) Corrigíveis só no código
 
-| # | Lacuna | Sugestão |
-|---|---|---|
-| a1 | Limite de login: e-mail e matrícula do mesmo usuário contam separado (B5). | Normalizar a chave para o id do usuário quando ele existir, sem mudar a resposta para login inexistente. |
-| a2 | `JWT_EXPIRE_MINUTES` sem teto. | Definir um máximo (ex.: 60) junto com a decisão de refresh token (b7). |
-| a3 | Registro de reserva da auditoria usa o caminho HTTP como `alvo`. | Mapear rota → entidade se a tabela `logs_auditoria` exigir entidade normalizada. |
-| a4 | Rotas aceitam `observacao` na validação, mas não gravam (sem coluna). | Depois de b4, gravar e auditar. |
-| a5 | Não há busca textual (`q`) como no contrato inicial em `/users`. | Se for pedida, implementar com `ilike` parametrizado e teste de injeção. |
-| a6 | Cabeçalhos de segurança HTTP (`X-Content-Type-Options`, `Cache-Control: no-store` em respostas com token). | Middleware simples, sem dependência. |
+> **Atualizado na T04-S3-B** (`feature/T04-S3-B-congelar-api`). Lista consolidada e viva: `docs/LACUNAS-T04.md`.
+
+| # | Lacuna | Sugestão | Status (T04-S3-B) |
+|---|---|---|---|
+| a1 | Limite de login: e-mail e matrícula do mesmo usuário contam separado (B5). | Normalizar a chave para o id do usuário quando ele existir, sem mudar a resposta para login inexistente. | **Corrigido**: chave `conta:<id>` + IP; login inexistente bloqueia na mesma contagem. `tests/test_limite_login.py` |
+| a2 | `JWT_EXPIRE_MINUTES` sem teto. | Definir um máximo (ex.: 60) junto com a decisão de refresh token (b7). | **Corrigido**: teto 60; acima disso a API não sobe. `tests/test_config_seguranca.py` |
+| a3 | Registro de reserva da auditoria usa o caminho HTTP como `alvo`. | Mapear rota → entidade se a tabela `logs_auditoria` exigir entidade normalizada. | **Corrigido**: `alvo` = entidade, `alvo_id` = id do caminho, caminho em `rota`. `tests/test_auditoria_cobertura.py` |
+| a4 | Rotas aceitam `observacao` na validação, mas não gravam (sem coluna). | Depois de b4, gravar e auditar. | **Aberto**: depende da coluna (b4), decisão da Tauani. |
+| a5 | Não há busca textual (`q`) como no contrato inicial em `/users`. | Se for pedida, implementar com `ilike` parametrizado e teste de injeção. | **Corrigido**: `GET /usuarios?q=` (nome ou e-mail, curingas literais). `tests/test_usuarios.py` |
+| a6 | Cabeçalhos de segurança HTTP (`X-Content-Type-Options`, `Cache-Control: no-store` em respostas com token). | Middleware simples, sem dependência. | **Corrigido**: `app/cabecalhos_seguranca.py` em toda resposta (inclusive 413/500). `tests/test_cabecalhos_seguranca.py` |
 
 ### (b) Dependem de decisão do grupo (Juliana, Tauani, Matheus e demais)
 
@@ -203,7 +205,7 @@ Todas documentadas em `.env.example` (sem valores secretos). Valor inválido imp
 | Variável | Padrão | Efeito |
 |---|---|---|
 | `JWT_SECRET_KEY` | (obrigatória) | Mínimo 32 bytes, não repetitiva, não de exemplo. |
-| `JWT_EXPIRE_MINUTES` | 15 | Inteiro positivo. |
+| `JWT_EXPIRE_MINUTES` | 15 | Inteiro positivo, no máximo 60 (teto desde a T04-S3-B). |
 | `LOGIN_MAX_FALHAS` | 5 | Falhas até o 429. |
 | `LOGIN_JANELA_SEGUNDOS` | 300 | Janela das falhas. |
 | `CORS_ORIGENS` | vazio (sem CORS) | Origens separadas por vírgula; `*` recusado. |
@@ -253,7 +255,7 @@ Todas documentadas em `.env.example` (sem valores secretos). Valor inválido imp
 | `PageMeta {page, page_size, total}` + `items` | igual | `page` agora com máximo 2147483647 |
 | `Error {detail}`, `ValidationErrorBody` | igual | 422 sem o campo `input` |
 | `bearerAuth` | `bearerAuth` (JWT) | igual |
-| `GET /users?q=` | — | busca textual não implementada (lacuna a5) |
+| `GET /users?q=` | `GET /usuarios?q=` | implementada na T04-S3-B (lacuna a5) |
 
 ## 7. Como reproduzir
 

@@ -342,6 +342,9 @@ def test_injecao_em_filtros(client, auth, cenario, valor):  # noqa: F811
     # Filtro de texto livre: comparação parametrizada, não acha nada e não vaza nada.
     r = client.get("/reservatorios", params={"tag_ativo": valor[:20]}, headers=cabecalho)
     assert r.status_code == 200 and r.json()["total"] == 0
+    # Busca q (T04-S3-B): LIKE parametrizado com curingas escapados.
+    r = client.get("/usuarios", params={"q": valor}, headers=cabecalho)
+    assert r.status_code == 200 and r.json()["total"] == 0, r.text
     # Filtros tipados (enum, bool, int, data): 422.
     for rota, params in (
         ("/usuarios", {"ativo": valor}),

@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from fastapi import Request
 
 from app.mascaramento import mascarar_login
-from app.models import Usuario
+from app.models import ID_MAXIMO, Usuario
 
 logger = logging.getLogger("thaf.auditoria")
 if not logger.handlers:
@@ -102,6 +102,38 @@ def registrar(
         ctx["registrado"] = True
 
 
+# Registro de reserva (T04-S3-B, lacuna a3): o recurso do 1º segmento do caminho vira a
+# MESMA entidade que as rotas usam em registrar(), e o id do 2º segmento vira alvo_id. O
+# caminho completo continua em "rota". Ex.: POST /solicitacoes-servico/5/validar ->
+# alvo=solicitacao_servico, alvo_id=5 (a entidade sobre a qual a escrita foi tentada).
+# Recurso novo sem entrada aqui: tests/test_auditoria_cobertura.py falha.
+ENTIDADE_POR_RECURSO = {
+    "health": "health",
+    "auth": "usuario",
+    "usuarios": "usuario",
+    "tecnicos": "usuario",
+    "perfis": "perfil",
+    "setores": "setor",
+    "reservatorios": "reservatorio",
+    "solicitacoes-servico": "solicitacao_servico",
+    "ordens-servico": "ordem_servico",
+    "preventivas": "preventiva",
+    "exemplo": "exemplo",
+}
+ENTIDADE_DESCONHECIDA = "desconhecida"
+
+
+def entidade_do_caminho(caminho: str) -> tuple[str, int | None]:
+    """(entidade, id) a partir do caminho HTTP, sem depender da rota ter casado (404/405
+    também chegam aqui). Id fora de 1..INT máximo ou não numérico: None."""
+    partes = [p for p in caminho.split("/") if p]
+    entidade = ENTIDADE_POR_RECURSO.get(partes[0], ENTIDADE_DESCONHECIDA) if partes else ENTIDADE_DESCONHECIDA
+    alvo_id = None
+    if len(partes) > 1 and partes[1].isascii() and partes[1].isdigit() and 1 <= int(partes[1]) <= ID_MAXIMO:
+        alvo_id = int(partes[1])
+    return entidade, alvo_id
+
+
 def resultado_do_status(status_http: int) -> str:
     if status_http >= 500:
         return "erro"
@@ -135,6 +167,7 @@ class MiddlewareAuditoria:
         finally:
             if not ctx["registrado"]:
                 client = scope.get("client")
+                entidade, alvo_id = entidade_do_caminho(scope["path"])
                 _emitir(
                     {
                         "evento": "auditoria",
@@ -143,8 +176,9 @@ class MiddlewareAuditoria:
                         "autor_perfil": ctx["autor_perfil"],
                         # Sem registro da rota: rejeitada antes dela, ou rota sem auditoria.
                         "acao": "requisicao.rejeitada" if status_http >= 400 else "requisicao.sem_registro",
-                        "alvo": f"{scope['method']} {scope['path']}",  # só o caminho (ids), sem query nem corpo
-                        "alvo_id": None,
+                        "alvo": entidade,
+                        "alvo_id": alvo_id,
+                        "rota": f"{scope['method']} {scope['path']}",  # só o caminho (ids), sem query nem corpo
                         "ip": client[0] if client else None,
                         "resultado": resultado_do_status(status_http),
                         "status_http": status_http,
