@@ -1,0 +1,5030 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "THAF - API de Manutenção",
+    "description": "Dados SIMULADOS (CLP simulado no CODESYS). A API não envia comandos físicos.\n\n- Autenticação: POST /auth/login devolve um JWT; as demais rotas (exceto /health) exigem\n  `Authorization: Bearer <token>`. Sem token ou com token inválido: 401.\n- Autorização: o perfil é lido do banco a cada requisição; perfil sem permissão: 403.\n  Usuário inativado perde o acesso na hora, mesmo com token ainda válido.\n- Erros: corpo `{\"detail\": \"...\"}`; validação 422 no formato padrão do FastAPI (sem ecoar o\n  valor enviado); 500 sempre com mensagem genérica.\n- Cabeçalhos de segurança em toda resposta (X-Content-Type-Options, X-Frame-Options,\n  Referrer-Policy) e Cache-Control: no-store no login e nas respostas autenticadas.\n- Contrato vigente: este documento (docs/openapi.json), versão CONGELADA 1.0.0-rc1 (ver\n  docs/CONGELAMENTO-API.md). O docs/openapi-inicial.yaml é o contrato INICIAL da T04-S1-A,\n  mantido só como histórico.",
+    "version": "1.0.0-rc1"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Verifica se a API está no ar",
+        "description": "Rota pública. Não consulta o banco; devolve a versão da API.",
+        "operationId": "get_health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Login por e-mail ou matrícula",
+        "description": "Rota pública. Devolve um JWT (Bearer, HS256) com expiração curta. Qualquer falha de credencial responde 401 com a mesma mensagem (não revela se o login existe). Depois de LOGIN_MAX_FALHAS falhas da mesma conta e IP em LOGIN_JANELA_SEGUNDOS, responde 429 com Retry-After (e-mail e matrícula da mesma conta contam juntos).",
+        "operationId": "login_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas tentativas de login com falha para esta conta e IP. Aguarde o tempo de Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos até poder tentar de novo.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/exemplo/restrito": {
+      "get": {
+        "tags": [
+          "exemplo-rbac"
+        ],
+        "summary": "Rota de exemplo do RBAC",
+        "description": "Exemplo do RBAC básico: só Gerente e Coordenador. Remover quando não for mais útil.",
+        "operationId": "rota_restrita_exemplo_restrito_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Rota Restrita Exemplo Restrito Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/usuarios": {
+      "post": {
+        "tags": [
+          "usuarios"
+        ],
+        "summary": "Cadastra usuário",
+        "description": "Só Gerente. A senha é gravada com bcrypt e nunca sai da API. Matrícula e e-mail são únicos (409).",
+        "operationId": "criar_usuario_usuarios_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsuarioCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "usuarios"
+        ],
+        "summary": "Lista usuários",
+        "description": "Só Gerente. Paginado; filtros por ativo, perfil e busca textual q (nome, e-mail ou matrícula).",
+        "operationId": "listar_usuarios_usuarios_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ativo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sem o filtro, lista todos. ativo NULL no banco conta como inativo.",
+              "title": "Ativo"
+            },
+            "description": "Sem o filtro, lista todos. ativo NULL no banco conta como inativo."
+          },
+          {
+            "name": "perfil_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Perfil Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Busca por nome, e-mail ou matrícula: contém o texto, sem diferenciar maiúsculas. % e _ valem como texto literal.",
+              "title": "Q"
+            },
+            "description": "Busca por nome, e-mail ou matrícula: contém o texto, sem diferenciar maiúsculas. % e _ valem como texto literal."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "description": "Página (começa em 1)",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Página (começa em 1)"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Itens por página",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Itens por página"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pagina_UsuarioOut_"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/usuarios/{id_usuario}": {
+      "get": {
+        "tags": [
+          "usuarios"
+        ],
+        "summary": "Consulta usuário",
+        "description": "Só Gerente. Dados cadastrais do usuário (nunca a senha nem o hash).",
+        "operationId": "obter_usuario_usuarios__id_usuario__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_usuario",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Usuario"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "usuarios"
+        ],
+        "summary": "Atualiza, redefine senha ou inativa usuário",
+        "description": "Só Gerente. ativo=false inativa (não existe DELETE); o token do usuário inativado deixa de valer na hora. Um Gerente não inativa a si mesmo (409).",
+        "operationId": "atualizar_usuario_usuarios__id_usuario__patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_usuario",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Usuario"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsuarioUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tecnicos": {
+      "get": {
+        "tags": [
+          "tecnicos"
+        ],
+        "summary": "Lista técnicos ativos (PROPOSTA)",
+        "description": "Gerente, Coordenador e Supervisor. Usuários ativos com perfil Técnico, para escolher responsável.",
+        "operationId": "listar_tecnicos_tecnicos_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "description": "Página (começa em 1)",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Página (começa em 1)"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Itens por página",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Itens por página"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pagina_UsuarioOut_"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setores": {
+      "post": {
+        "tags": [
+          "setores"
+        ],
+        "summary": "Cadastra setor",
+        "description": "Gerente e Coordenador. Nome único (409).",
+        "operationId": "criar_setor_setores_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetorCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "setores"
+        ],
+        "summary": "Lista setores",
+        "description": "Qualquer usuário autenticado. Paginado.",
+        "operationId": "listar_setores_setores_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "description": "Página (começa em 1)",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Página (começa em 1)"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Itens por página",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Itens por página"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pagina_SetorOut_"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setores/{id_setor}": {
+      "get": {
+        "tags": [
+          "setores"
+        ],
+        "summary": "Consulta setor",
+        "description": "Qualquer usuário autenticado.",
+        "operationId": "obter_setor_setores__id_setor__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_setor",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Setor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "setores"
+        ],
+        "summary": "Atualiza setor",
+        "description": "Gerente e Coordenador. Sem DELETE nem inativação (o schema não tem coluna para isso).",
+        "operationId": "atualizar_setor_setores__id_setor__patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_setor",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Setor"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetorUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reservatorios": {
+      "post": {
+        "tags": [
+          "reservatorios"
+        ],
+        "summary": "Cadastra reservatório",
+        "description": "Gerente e Coordenador. tag_ativo única (409); setor inexistente (404); nível mínimo menor que o máximo (422).",
+        "operationId": "criar_reservatorio_reservatorios_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservatorioCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservatorioOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "reservatorios"
+        ],
+        "summary": "Lista reservatórios",
+        "description": "Qualquer usuário autenticado. Paginado; filtros por setor, status operacional e tag.",
+        "operationId": "listar_reservatorios_reservatorios_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "setor_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Setor Id"
+            }
+          },
+          {
+            "name": "status_operacional",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Operando",
+                    "Em Manutenção",
+                    "Crítico",
+                    "Parado"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "'Parado' = inativados (provisório)",
+              "title": "Status Operacional"
+            },
+            "description": "'Parado' = inativados (provisório)"
+          },
+          {
+            "name": "tag_ativo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 20
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag Ativo"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "description": "Página (começa em 1)",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Página (começa em 1)"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Itens por página",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Itens por página"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pagina_ReservatorioOut_"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reservatorios/{id_reservatorio}": {
+      "get": {
+        "tags": [
+          "reservatorios"
+        ],
+        "summary": "Consulta reservatório",
+        "description": "Qualquer usuário autenticado.",
+        "operationId": "obter_reservatorio_reservatorios__id_reservatorio__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_reservatorio",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Reservatorio"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservatorioOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "reservatorios"
+        ],
+        "summary": "Atualiza ou inativa reservatório",
+        "description": "Gerente e Coordenador. Inativação PROVISÓRIA: status_operacional = 'Parado' (não existe coluna ativo em reservatorios).",
+        "operationId": "atualizar_reservatorio_reservatorios__id_reservatorio__patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_reservatorio",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Reservatorio"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservatorioUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservatorioOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reservatorios/{id_reservatorio}/situacao-atual": {
+      "get": {
+        "tags": [
+          "reservatorios"
+        ],
+        "summary": "Situação atual do reservatório",
+        "description": "RF03: nível (%), vazão e estado da ÚLTIMA leitura SIMULADA + status_operacional.\nleitura = null se o reservatório ainda não tem leitura.",
+        "operationId": "situacao_atual_reservatorios__id_reservatorio__situacao_atual_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_reservatorio",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Reservatorio"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SituacaoAtualOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/perfis": {
+      "get": {
+        "tags": [
+          "perfis"
+        ],
+        "summary": "Lista perfis",
+        "description": "Qualquer usuário autenticado. Somente leitura (para montar o formulário de usuário).",
+        "operationId": "listar_perfis_perfis_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PerfilOut"
+                  },
+                  "type": "array",
+                  "title": "Response Listar Perfis Perfis Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/solicitacoes-servico": {
+      "post": {
+        "tags": [
+          "solicitacoes-servico"
+        ],
+        "summary": "Abre solicitação de serviço",
+        "description": "Gerente, Coordenador e Supervisor. Nasce Aberta; solicitante_id é sempre o usuário autenticado.",
+        "operationId": "criar_solicitacao_solicitacoes_servico_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitacaoCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolicitacaoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "solicitacoes-servico"
+        ],
+        "summary": "Lista solicitações de serviço",
+        "description": "Gerente, Coordenador e Supervisor veem todas; os demais perfis só as atribuídas a eles. Paginado.",
+        "operationId": "listar_solicitacoes_solicitacoes_servico_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Aberta",
+                    "Em Análise",
+                    "Aguardando Peças",
+                    "Em Execução",
+                    "Aguardando Validação",
+                    "Concluída"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "prioridade",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Baixa",
+                    "Média",
+                    "Alta",
+                    "Crítica"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prioridade"
+            }
+          },
+          {
+            "name": "reservatorio_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reservatorio Id"
+            }
+          },
+          {
+            "name": "tecnico_responsavel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tecnico Responsavel Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "description": "Página (começa em 1)",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Página (começa em 1)"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Itens por página",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Itens por página"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pagina_SolicitacaoOut_"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/solicitacoes-servico/{id_ss}": {
+      "get": {
+        "tags": [
+          "solicitacoes-servico"
+        ],
+        "summary": "Consulta solicitação de serviço",
+        "description": "Fora da visibilidade do perfil responde 404.",
+        "operationId": "obter_solicitacao_solicitacoes_servico__id_ss__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_ss",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Ss"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolicitacaoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "solicitacoes-servico"
+        ],
+        "summary": "Edita solicitação de serviço",
+        "description": "Gerente, Coordenador e Supervisor, só com status Aberta ou Em Análise (409 nos demais). Status não é editável aqui.",
+        "operationId": "atualizar_solicitacao_solicitacoes_servico__id_ss__patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_ss",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Ss"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitacaoUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolicitacaoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/solicitacoes-servico/{id_ss}/atribuir": {
+      "post": {
+        "tags": [
+          "solicitacoes-servico"
+        ],
+        "summary": "Atribui técnico responsável",
+        "description": "Aberta -> Em Análise. Em Análise aceita reatribuição sem mudar o status (PROPOSTA).",
+        "operationId": "atribuir_tecnico_solicitacoes_servico__id_ss__atribuir_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_ss",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Ss"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AtribuirTecnico"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolicitacaoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/solicitacoes-servico/{id_ss}/iniciar": {
+      "post": {
+        "tags": [
+          "solicitacoes-servico"
+        ],
+        "summary": "Inicia a execução",
+        "description": "Em Análise -> Em Execução, só pelo técnico responsável.",
+        "operationId": "iniciar_execucao_solicitacoes_servico__id_ss__iniciar_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_ss",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Ss"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolicitacaoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/solicitacoes-servico/{id_ss}/ordens-servico": {
+      "post": {
+        "tags": [
+          "solicitacoes-servico"
+        ],
+        "summary": "Registra a ordem de serviço executada",
+        "description": "Registra a OS executada e manda a solicitação para Aguardando Validação.\npecas_utilizadas é só texto: a baixa de estoque é da T05-S2-B.",
+        "operationId": "registrar_ordem_servico_solicitacoes_servico__id_ss__ordens_servico_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_ss",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Ss"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrdemServicoCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrdemServicoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/solicitacoes-servico/{id_ss}/validar": {
+      "post": {
+        "tags": [
+          "solicitacoes-servico"
+        ],
+        "summary": "Aceite técnico (aprova ou reprova)",
+        "description": "Aceite técnico (RF13/RN-020). Aprovado: Concluída e aprovador_id = autor.\nReprovado: volta para Em Execução. Quem executou (ou é o responsável) não valida.",
+        "operationId": "validar_solicitacao_solicitacoes_servico__id_ss__validar_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_ss",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Ss"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidacaoSolicitacao"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolicitacaoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ordens-servico": {
+      "get": {
+        "tags": [
+          "ordens-servico"
+        ],
+        "summary": "Lista ordens de serviço",
+        "description": "Gerente, Coordenador e Supervisor veem todas; os demais perfis só as que executaram. Paginado; filtros por reservatório, executor e período.",
+        "operationId": "listar_ordens_ordens_servico_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservatorio_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reservatorio Id"
+            }
+          },
+          {
+            "name": "tecnico_executor_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tecnico Executor Id"
+            }
+          },
+          {
+            "name": "data_inicial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "data_execucao >= data_inicial",
+              "title": "Data Inicial"
+            },
+            "description": "data_execucao >= data_inicial"
+          },
+          {
+            "name": "data_final",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "data_execucao <= data_final",
+              "title": "Data Final"
+            },
+            "description": "data_execucao <= data_final"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "description": "Página (começa em 1)",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Página (começa em 1)"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Itens por página",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Itens por página"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pagina_OrdemServicoOut_"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ordens-servico/{id_os}": {
+      "get": {
+        "tags": [
+          "ordens-servico"
+        ],
+        "summary": "Consulta ordem de serviço",
+        "description": "Fora da visibilidade do perfil responde 404.",
+        "operationId": "obter_ordem_ordens_servico__id_os__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_os",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Os"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrdemServicoOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/preventivas": {
+      "post": {
+        "tags": [
+          "preventivas"
+        ],
+        "summary": "Cadastra plano de manutenção preventiva",
+        "description": "Gerente e Coordenador. Nasce Agendada; codigo_pmp único (409).",
+        "operationId": "criar_preventiva_preventivas_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreventivaCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreventivaOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "preventivas"
+        ],
+        "summary": "Lista planos de manutenção preventiva",
+        "description": "Qualquer usuário autenticado. 'Atrasada' é calculada na leitura (Agendada com data no passado) e nunca gravada.",
+        "operationId": "listar_preventivas_preventivas_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Agendada",
+                    "Em Execução",
+                    "Concluída",
+                    "Atrasada"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Atrasada é calculada",
+              "title": "Status"
+            },
+            "description": "Atrasada é calculada"
+          },
+          {
+            "name": "reservatorio_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reservatorio Id"
+            }
+          },
+          {
+            "name": "frequencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Semanal",
+                    "Quinzenal",
+                    "Mensal",
+                    "Semestral",
+                    "Anual"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Frequencia"
+            }
+          },
+          {
+            "name": "tecnico_responsavel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tecnico Responsavel Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "description": "Página (começa em 1)",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Página (começa em 1)"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Itens por página",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Itens por página"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pagina_PreventivaOut_"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/preventivas/calendario": {
+      "get": {
+        "tags": [
+          "preventivas"
+        ],
+        "summary": "Calendário de preventivas",
+        "description": "Ocorrências de cada plano não encerrado dentro de [inicio, fim], expandindo a\nfrequência a partir de data_proxima_execucao (nada antes dela). Ordenado por data.",
+        "operationId": "calendario_preventivas_calendario_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "inicio",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "AAAA-MM-DD",
+              "title": "Inicio"
+            },
+            "description": "AAAA-MM-DD"
+          },
+          {
+            "name": "fim",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "AAAA-MM-DD, >= inicio; janela de até 366 dias",
+              "title": "Fim"
+            },
+            "description": "AAAA-MM-DD, >= inicio; janela de até 366 dias"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendario"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/preventivas/{id_pmp}": {
+      "get": {
+        "tags": [
+          "preventivas"
+        ],
+        "summary": "Consulta plano de manutenção preventiva",
+        "description": "Qualquer usuário autenticado.",
+        "operationId": "obter_preventiva_preventivas__id_pmp__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_pmp",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Pmp"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreventivaOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "preventivas"
+        ],
+        "summary": "Atualiza plano de manutenção preventiva",
+        "description": "Gerente e Coordenador. status aceita Agendada, Em Execução ou Concluída (Concluída = plano encerrado); Atrasada é calculada e não pode ser gravada (422).",
+        "operationId": "atualizar_preventiva_preventivas__id_pmp__patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_pmp",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Pmp"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreventivaUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreventivaOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Corpo da requisição acima de 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/preventivas/{id_pmp}/concluir": {
+      "post": {
+        "tags": [
+          "preventivas"
+        ],
+        "summary": "Conclui a ocorrência pendente",
+        "description": "Registra a execução da ocorrência pendente: data_proxima_execucao avança UM passo da\nfrequência a partir da data agendada (não de hoje), mantendo a cadência fixa do\ncalendário; o status volta a Agendada (PROPOSTA).",
+        "operationId": "concluir_preventiva_preventivas__id_pmp__concluir_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id_pmp",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Id Pmp"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreventivaOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autenticado: token ausente, malformado, expirado, com assinatura inválida ou de usuário inativo/removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Perfil sem permissão para esta operação (o perfil é lido do banco a cada requisição).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado (ou fora do que o perfil pode ver).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito: valor único já usado ou transição de estado inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AtribuirTecnico": {
+        "properties": {
+          "tecnico_responsavel_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Tecnico Responsavel Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tecnico_responsavel_id"
+        ],
+        "title": "AtribuirTecnico"
+      },
+      "Calendario": {
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Fim"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OcorrenciaCalendario"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inicio",
+          "fim",
+          "items"
+        ],
+        "title": "Calendario"
+      },
+      "Erro": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "Erro"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "version"
+        ],
+        "title": "Health"
+      },
+      "LeituraAtualOut": {
+        "properties": {
+          "nivel_percentual": {
+            "type": "integer",
+            "title": "Nivel Percentual"
+          },
+          "vazao": {
+            "type": "number",
+            "title": "Vazao"
+          },
+          "estado": {
+            "type": "integer",
+            "title": "Estado"
+          },
+          "registrado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registrado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nivel_percentual",
+          "vazao",
+          "estado",
+          "registrado_em"
+        ],
+        "title": "LeituraAtualOut"
+      },
+      "LoginRequest": {
+        "properties": {
+          "login": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Login"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 72,
+            "minLength": 6,
+            "format": "password",
+            "title": "Password",
+            "writeOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "login",
+          "password"
+        ],
+        "title": "LoginRequest"
+      },
+      "OcorrenciaCalendario": {
+        "properties": {
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          },
+          "preventiva_id": {
+            "type": "integer",
+            "title": "Preventiva Id"
+          },
+          "codigo_pmp": {
+            "type": "string",
+            "title": "Codigo Pmp"
+          },
+          "titulo_atividade": {
+            "type": "string",
+            "title": "Titulo Atividade"
+          },
+          "reservatorio_id": {
+            "type": "integer",
+            "title": "Reservatorio Id"
+          },
+          "tecnico_responsavel_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tecnico Responsavel Id"
+          },
+          "frequencia": {
+            "type": "string",
+            "title": "Frequencia"
+          },
+          "status_plano": {
+            "type": "string",
+            "title": "Status Plano"
+          },
+          "atrasada": {
+            "type": "boolean",
+            "title": "Atrasada"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "preventiva_id",
+          "codigo_pmp",
+          "titulo_atividade",
+          "reservatorio_id",
+          "tecnico_responsavel_id",
+          "frequencia",
+          "status_plano",
+          "atrasada"
+        ],
+        "title": "OcorrenciaCalendario"
+      },
+      "OrdemServicoCreate": {
+        "properties": {
+          "tipo_manutencao": {
+            "type": "string",
+            "enum": [
+              "Corretiva",
+              "Preventiva",
+              "Preditiva",
+              "Melhoria"
+            ],
+            "title": "Tipo Manutencao"
+          },
+          "descricao_execucao": {
+            "type": "string",
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Descricao Execucao"
+          },
+          "pecas_utilizadas": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pecas Utilizadas"
+          },
+          "data_execucao": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Execucao"
+          },
+          "hora_inicio": {
+            "type": "string",
+            "format": "time",
+            "title": "Hora Inicio"
+          },
+          "hora_fim": {
+            "type": "string",
+            "format": "time",
+            "title": "Hora Fim"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tipo_manutencao",
+          "descricao_execucao",
+          "data_execucao",
+          "hora_inicio",
+          "hora_fim"
+        ],
+        "title": "OrdemServicoCreate",
+        "description": "reservatorio_id é herdado da solicitação; tecnico_executor_id é o usuário autenticado."
+      },
+      "OrdemServicoOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "solicitacao_id": {
+            "type": "integer",
+            "title": "Solicitacao Id"
+          },
+          "reservatorio_id": {
+            "type": "integer",
+            "title": "Reservatorio Id"
+          },
+          "tecnico_executor_id": {
+            "type": "integer",
+            "title": "Tecnico Executor Id"
+          },
+          "tipo_manutencao": {
+            "type": "string",
+            "title": "Tipo Manutencao"
+          },
+          "descricao_execucao": {
+            "type": "string",
+            "title": "Descricao Execucao"
+          },
+          "pecas_utilizadas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pecas Utilizadas"
+          },
+          "data_execucao": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Execucao"
+          },
+          "hora_inicio": {
+            "type": "string",
+            "format": "time",
+            "title": "Hora Inicio"
+          },
+          "hora_fim": {
+            "type": "string",
+            "format": "time",
+            "title": "Hora Fim"
+          },
+          "criado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "solicitacao_id",
+          "reservatorio_id",
+          "tecnico_executor_id",
+          "tipo_manutencao",
+          "descricao_execucao",
+          "pecas_utilizadas",
+          "data_execucao",
+          "hora_inicio",
+          "hora_fim",
+          "criado_em"
+        ],
+        "title": "OrdemServicoOut"
+      },
+      "Pagina_OrdemServicoOut_": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrdemServicoOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "page_size",
+          "total",
+          "items"
+        ],
+        "title": "Pagina[OrdemServicoOut]"
+      },
+      "Pagina_PreventivaOut_": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PreventivaOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "page_size",
+          "total",
+          "items"
+        ],
+        "title": "Pagina[PreventivaOut]"
+      },
+      "Pagina_ReservatorioOut_": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReservatorioOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "page_size",
+          "total",
+          "items"
+        ],
+        "title": "Pagina[ReservatorioOut]"
+      },
+      "Pagina_SetorOut_": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SetorOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "page_size",
+          "total",
+          "items"
+        ],
+        "title": "Pagina[SetorOut]"
+      },
+      "Pagina_SolicitacaoOut_": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SolicitacaoOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "page_size",
+          "total",
+          "items"
+        ],
+        "title": "Pagina[SolicitacaoOut]"
+      },
+      "Pagina_UsuarioOut_": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UsuarioOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page",
+          "page_size",
+          "total",
+          "items"
+        ],
+        "title": "Pagina[UsuarioOut]"
+      },
+      "PerfilOut": {
+        "properties": {
+          "id_perfil": {
+            "type": "integer",
+            "title": "Id Perfil"
+          },
+          "nome_perfil": {
+            "type": "string",
+            "title": "Nome Perfil"
+          },
+          "descricao_perfil": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descricao Perfil"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id_perfil",
+          "nome_perfil",
+          "descricao_perfil"
+        ],
+        "title": "PerfilOut"
+      },
+      "PreventivaCreate": {
+        "properties": {
+          "reservatorio_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Reservatorio Id"
+          },
+          "codigo_pmp": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Codigo Pmp"
+          },
+          "titulo_atividade": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Titulo Atividade"
+          },
+          "descricao_atividade": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descricao Atividade"
+          },
+          "frequencia": {
+            "type": "string",
+            "enum": [
+              "Semanal",
+              "Quinzenal",
+              "Mensal",
+              "Semestral",
+              "Anual"
+            ],
+            "title": "Frequencia"
+          },
+          "data_proxima_execucao": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Proxima Execucao"
+          },
+          "tecnico_responsavel_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tecnico Responsavel Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reservatorio_id",
+          "codigo_pmp",
+          "titulo_atividade",
+          "frequencia",
+          "data_proxima_execucao"
+        ],
+        "title": "PreventivaCreate"
+      },
+      "PreventivaOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "reservatorio_id": {
+            "type": "integer",
+            "title": "Reservatorio Id"
+          },
+          "tecnico_responsavel_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tecnico Responsavel Id"
+          },
+          "codigo_pmp": {
+            "type": "string",
+            "title": "Codigo Pmp"
+          },
+          "titulo_atividade": {
+            "type": "string",
+            "title": "Titulo Atividade"
+          },
+          "descricao_atividade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descricao Atividade"
+          },
+          "frequencia": {
+            "type": "string",
+            "title": "Frequencia"
+          },
+          "data_proxima_execucao": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Proxima Execucao"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reservatorio_id",
+          "tecnico_responsavel_id",
+          "codigo_pmp",
+          "titulo_atividade",
+          "descricao_atividade",
+          "frequencia",
+          "data_proxima_execucao",
+          "status"
+        ],
+        "title": "PreventivaOut"
+      },
+      "PreventivaUpdate": {
+        "properties": {
+          "reservatorio_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reservatorio Id"
+          },
+          "codigo_pmp": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codigo Pmp"
+          },
+          "titulo_atividade": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titulo Atividade"
+          },
+          "descricao_atividade": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descricao Atividade"
+          },
+          "frequencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Semanal",
+                  "Quinzenal",
+                  "Mensal",
+                  "Semestral",
+                  "Anual"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequencia"
+          },
+          "data_proxima_execucao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Proxima Execucao"
+          },
+          "tecnico_responsavel_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tecnico Responsavel Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Agendada",
+                  "Em Execução",
+                  "Concluída"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PreventivaUpdate"
+      },
+      "ReservatorioCreate": {
+        "properties": {
+          "setor_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Setor Id"
+          },
+          "tag_ativo": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Tag Ativo"
+          },
+          "nome_reservatorio": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Nome Reservatorio"
+          },
+          "capacidade_maxima_litros": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Capacidade Maxima Litros",
+            "default": "8500.00"
+          },
+          "nivel_alerta_minimo_pct": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Nivel Alerta Minimo Pct",
+            "default": 30
+          },
+          "nivel_alerta_maximo_pct": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Nivel Alerta Maximo Pct",
+            "default": 90
+          },
+          "status_operacional": {
+            "type": "string",
+            "enum": [
+              "Operando",
+              "Em Manutenção",
+              "Crítico",
+              "Parado"
+            ],
+            "title": "Status Operacional",
+            "default": "Operando"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "setor_id",
+          "tag_ativo",
+          "nome_reservatorio"
+        ],
+        "title": "ReservatorioCreate"
+      },
+      "ReservatorioOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "setor_id": {
+            "type": "integer",
+            "title": "Setor Id"
+          },
+          "tag_ativo": {
+            "type": "string",
+            "title": "Tag Ativo"
+          },
+          "nome_reservatorio": {
+            "type": "string",
+            "title": "Nome Reservatorio"
+          },
+          "capacidade_maxima_litros": {
+            "type": "number",
+            "title": "Capacidade Maxima Litros"
+          },
+          "nivel_alerta_minimo_pct": {
+            "type": "integer",
+            "title": "Nivel Alerta Minimo Pct"
+          },
+          "nivel_alerta_maximo_pct": {
+            "type": "integer",
+            "title": "Nivel Alerta Maximo Pct"
+          },
+          "status_operacional": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Operacional"
+          },
+          "ultima_atualizacao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Atualizacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "setor_id",
+          "tag_ativo",
+          "nome_reservatorio",
+          "capacidade_maxima_litros",
+          "nivel_alerta_minimo_pct",
+          "nivel_alerta_maximo_pct",
+          "status_operacional",
+          "ultima_atualizacao"
+        ],
+        "title": "ReservatorioOut"
+      },
+      "ReservatorioUpdate": {
+        "properties": {
+          "setor_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setor Id"
+          },
+          "tag_ativo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag Ativo"
+          },
+          "nome_reservatorio": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Reservatorio"
+          },
+          "capacidade_maxima_litros": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capacidade Maxima Litros"
+          },
+          "nivel_alerta_minimo_pct": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nivel Alerta Minimo Pct"
+          },
+          "nivel_alerta_maximo_pct": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nivel Alerta Maximo Pct"
+          },
+          "status_operacional": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Operando",
+                  "Em Manutenção",
+                  "Crítico",
+                  "Parado"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Operacional"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ReservatorioUpdate"
+      },
+      "SetorCreate": {
+        "properties": {
+          "nome_setor": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Nome Setor"
+          },
+          "descricao_setor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descricao Setor"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "nome_setor"
+        ],
+        "title": "SetorCreate"
+      },
+      "SetorOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "nome_setor": {
+            "type": "string",
+            "title": "Nome Setor"
+          },
+          "descricao_setor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descricao Setor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome_setor",
+          "descricao_setor"
+        ],
+        "title": "SetorOut"
+      },
+      "SetorUpdate": {
+        "properties": {
+          "nome_setor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Setor"
+          },
+          "descricao_setor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descricao Setor"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SetorUpdate"
+      },
+      "SituacaoAtualOut": {
+        "properties": {
+          "reservatorio_id": {
+            "type": "integer",
+            "title": "Reservatorio Id"
+          },
+          "tag_ativo": {
+            "type": "string",
+            "title": "Tag Ativo"
+          },
+          "nome_reservatorio": {
+            "type": "string",
+            "title": "Nome Reservatorio"
+          },
+          "status_operacional": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Operacional"
+          },
+          "leitura": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeituraAtualOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "reservatorio_id",
+          "tag_ativo",
+          "nome_reservatorio",
+          "status_operacional",
+          "leitura"
+        ],
+        "title": "SituacaoAtualOut"
+      },
+      "SolicitacaoCreate": {
+        "properties": {
+          "reservatorio_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Reservatorio Id"
+          },
+          "descricao_problema": {
+            "type": "string",
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Descricao Problema"
+          },
+          "prioridade": {
+            "type": "string",
+            "enum": [
+              "Baixa",
+              "Média",
+              "Alta",
+              "Crítica"
+            ],
+            "title": "Prioridade",
+            "default": "Média"
+          },
+          "tipo_manutencao": {
+            "type": "string",
+            "enum": [
+              "Corretiva",
+              "Preventiva",
+              "Preditiva"
+            ],
+            "title": "Tipo Manutencao",
+            "default": "Corretiva"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reservatorio_id",
+          "descricao_problema"
+        ],
+        "title": "SolicitacaoCreate"
+      },
+      "SolicitacaoOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "reservatorio_id": {
+            "type": "integer",
+            "title": "Reservatorio Id"
+          },
+          "solicitante_id": {
+            "type": "integer",
+            "title": "Solicitante Id"
+          },
+          "tecnico_responsavel_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tecnico Responsavel Id"
+          },
+          "aprovador_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aprovador Id"
+          },
+          "descricao_problema": {
+            "type": "string",
+            "title": "Descricao Problema"
+          },
+          "prioridade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prioridade"
+          },
+          "tipo_manutencao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tipo Manutencao"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "criado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criado Em"
+          },
+          "atualizado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reservatorio_id",
+          "solicitante_id",
+          "tecnico_responsavel_id",
+          "aprovador_id",
+          "descricao_problema",
+          "prioridade",
+          "tipo_manutencao",
+          "status",
+          "criado_em",
+          "atualizado_em"
+        ],
+        "title": "SolicitacaoOut"
+      },
+      "SolicitacaoUpdate": {
+        "properties": {
+          "descricao_problema": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descricao Problema"
+          },
+          "prioridade": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Baixa",
+                  "Média",
+                  "Alta",
+                  "Crítica"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prioridade"
+          },
+          "tipo_manutencao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Corretiva",
+                  "Preventiva",
+                  "Preditiva"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tipo Manutencao"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SolicitacaoUpdate"
+      },
+      "TokenResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "bearer",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "expires_in",
+          "user"
+        ],
+        "title": "TokenResponse"
+      },
+      "UserOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "registration": {
+            "type": "string",
+            "title": "Registration"
+          },
+          "profile_id": {
+            "type": "integer",
+            "title": "Profile Id"
+          },
+          "profile_name": {
+            "type": "string",
+            "title": "Profile Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "registration",
+          "profile_id",
+          "profile_name"
+        ],
+        "title": "UserOut"
+      },
+      "UsuarioCreate": {
+        "properties": {
+          "perfil_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Perfil Id"
+          },
+          "matricula": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Matricula"
+          },
+          "nome_usuario": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 3,
+            "title": "Nome Usuario"
+          },
+          "cargo": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Cargo"
+          },
+          "turno": {
+            "type": "string",
+            "enum": [
+              "1º Turno",
+              "2º Turno",
+              "3º Turno",
+              "Administrativo"
+            ],
+            "title": "Turno",
+            "default": "Administrativo"
+          },
+          "email_usuario": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+            "title": "Email Usuario"
+          },
+          "senha": {
+            "type": "string",
+            "minLength": 8,
+            "format": "password",
+            "title": "Senha",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "perfil_id",
+          "matricula",
+          "nome_usuario",
+          "cargo",
+          "email_usuario",
+          "senha"
+        ],
+        "title": "UsuarioCreate"
+      },
+      "UsuarioOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "perfil_id": {
+            "type": "integer",
+            "title": "Perfil Id"
+          },
+          "perfil_nome": {
+            "type": "string",
+            "title": "Perfil Nome"
+          },
+          "matricula": {
+            "type": "string",
+            "title": "Matricula"
+          },
+          "nome_usuario": {
+            "type": "string",
+            "title": "Nome Usuario"
+          },
+          "cargo": {
+            "type": "string",
+            "title": "Cargo"
+          },
+          "turno": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turno"
+          },
+          "email_usuario": {
+            "type": "string",
+            "title": "Email Usuario"
+          },
+          "ativo": {
+            "type": "boolean",
+            "title": "Ativo"
+          },
+          "criado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "perfil_id",
+          "perfil_nome",
+          "matricula",
+          "nome_usuario",
+          "cargo",
+          "turno",
+          "email_usuario",
+          "ativo",
+          "criado_em"
+        ],
+        "title": "UsuarioOut"
+      },
+      "UsuarioUpdate": {
+        "properties": {
+          "perfil_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Perfil Id"
+          },
+          "nome_usuario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Usuario"
+          },
+          "cargo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cargo"
+          },
+          "turno": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "1º Turno",
+                  "2º Turno",
+                  "3º Turno",
+                  "Administrativo"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turno"
+          },
+          "email_usuario": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Usuario"
+          },
+          "senha": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 8
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "format": "password",
+            "title": "Senha",
+            "writeOnly": true
+          },
+          "ativo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ativo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "UsuarioUpdate"
+      },
+      "ValidacaoSolicitacao": {
+        "properties": {
+          "aprovado": {
+            "type": "boolean",
+            "title": "Aprovado"
+          },
+          "observacao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observacao"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "aprovado"
+        ],
+        "title": "ValidacaoSolicitacao"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "description": "JWT devolvido por POST /auth/login, no cabeçalho Authorization: Bearer <token>.",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "health",
+      "description": "Verificação de disponibilidade (pública)."
+    },
+    {
+      "name": "auth",
+      "description": "Login e emissão do JWT (pública, com limite de tentativas)."
+    },
+    {
+      "name": "exemplo-rbac",
+      "description": "Rota de exemplo do RBAC."
+    },
+    {
+      "name": "usuarios",
+      "description": "Usuários (RF06-RF09). Só Gerente."
+    },
+    {
+      "name": "tecnicos",
+      "description": "Técnicos ativos, para atribuição."
+    },
+    {
+      "name": "setores",
+      "description": "Setores da planta (RF01)."
+    },
+    {
+      "name": "reservatorios",
+      "description": "Reservatórios (RF01) e situação atual com dados SIMULADOS (RF03)."
+    },
+    {
+      "name": "perfis",
+      "description": "Perfis cadastrados (somente leitura)."
+    },
+    {
+      "name": "solicitacoes-servico",
+      "description": "Solicitações de serviço, OS e aceite técnico (RF02, RF13, RN-020)."
+    },
+    {
+      "name": "ordens-servico",
+      "description": "Consulta de ordens de serviço (RF02)."
+    },
+    {
+      "name": "preventivas",
+      "description": "Plano de manutenção preventiva e calendário (RF05)."
+    }
+  ]
+}
